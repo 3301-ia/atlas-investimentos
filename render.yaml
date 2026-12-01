@@ -1,4 +1,39 @@
 services:
+  # O painel VECTRA: e a pasta atlas-ui, nao a raiz. A raiz tem o index.html
+  # antigo ("Atlas Dashboard v10.0"), outro layout. Quando este servico era
+  # configurado a mao no painel do Render, um deploy podia publicar a raiz e o
+  # site abria com a cara errada; aqui a pasta fica fixada no repositorio.
+  - type: web
+    name: atlas-vectra-ui
+    env: static
+    buildCommand: echo "site estatico, sem etapa de build"
+    staticPublishPath: ./atlas-ui
+    headers:
+      # o index.html e o que amarra os ?v= de cada script e folha de estilo:
+      # guardado, ele volta com versao velha e o layout abre diferente do
+      # codigo que esta no git (CSS novo com HTML antigo = deslocamento).
+      - path: /
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /*.js
+        name: Cache-Control
+        value: no-cache
+      - path: /*.css
+        name: Cache-Control
+        value: no-cache
+      - path: /*.mp4
+        name: Cache-Control
+        value: public, max-age=604800
+      - path: /*.jpg
+        name: Cache-Control
+        value: public, max-age=604800
+      - path: /*.png
+        name: Cache-Control
+        value: public, max-age=604800
+
   - type: web
     name: atlas-v10
     env: static
