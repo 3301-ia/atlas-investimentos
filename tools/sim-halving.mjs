@@ -5,14 +5,17 @@
 //   tf: 1d (padrão) | 4h | 1h ...
 //
 // Roda o mesmo motor da aba Ciclos (atlas-ui/robo-ciclos.js) com DOM falso.
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TF = process.argv[2] || '1d';
 const FILTRO = process.argv[3] || 'base';
 const PROTECAO = process.argv[4] || 'auto';
+const SINAL = process.argv[5] || 'ciclos';
+const REARMES = Number(process.argv[6] || 4);
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -45,6 +48,18 @@ const normaliza = lista => lista.map(c => Array.isArray(c)
   : { time: Math.floor(Number(c.time) / 1000), open: +c.open, high: +c.high, low: +c.low, close: +c.close });
 
 async function pagina(tf, desde) {
+  // cache em disco por tempo: rodar a matriz de testes não repagina a série
+  const arquivo = join(tmpdir(), `vectra-velas-${tf}-${desde}.json`);
+  try {
+    const salvo = JSON.parse(await readFile(arquivo, 'utf8'));
+    if (Array.isArray(salvo) && salvo.length) return salvo;
+  } catch (e) { /* sem cache ainda */ }
+  const baixado = await paginaRede(tf, desde);
+  try { await mkdir(dirname(arquivo), { recursive: true }); await writeFile(arquivo, JSON.stringify(baixado)); } catch (e) {}
+  return baixado;
+}
+
+async function paginaRede(tf, desde) {
   // a API devolve no máximo 1000 velas por chamada: anda pelo startTime
   const fontes = [
     t => `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${tf}&limit=1000&startTime=${t * 1000}`,
@@ -74,7 +89,15 @@ async function pagina(tf, desde) {
 }
 
 /* ── motor ────────────────────────────────────────────────────────────── */
-const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: 'ciclos', lote: 0.01 };
+const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES };
+// o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
+// mesma paginação, guardada por tempo para não repetir as chamadas
+const cacheVelas = new Map();
+win.fetchCandles = async (sym, tf, alvo) => {
+  if (!cacheVelas.has(tf)) cacheVelas.set(tf, await pagina(tf, HALVING));
+  const l = cacheVelas.get(tf);
+  return l.slice(Math.max(0, l.length - (alvo || 1500)));
+};
 const src = await readFile(resolve(RAIZ, 'atlas-ui/robo-ciclos.js'), 'utf8');
 new Function('window', 'document', 'localStorage', 'LightweightCharts', 'fetch', src)(
   win, doc, undefined, undefined, (...a) => fetch(...a));
@@ -113,14 +136,27 @@ const r500 = {
 };
 r500.liquido = +(r500.bruto - r500.custos).toFixed(2);
 
+// posição viva no fim da série: sem isto um ciclo aberto some do resultado
+const ultima = R.estado.velas[n - 1];
+let aberto = 0;
+const viva = R.estado.teste.pos;
+if (viva) {
+  aberto = (ultima.close - viva.entrada) * viva.lado * viva.tamanho;
+  viva.travas.forEach(t => { if (t.estado === 'aberta') aberto += (t.preco - ultima.close) * (-viva.lado) * t.tamanho; });
+}
+const custoAberto = viva ? custoCiclo({ tamanho: viva.tamanho, entrada: viva.entrada, precoSaida: ultima.close, reentradas: viva.reentradas, lista: viva.travas, motivo: 'zero' }) : 0;
+
 const resumo = {
-  tf: TF, filtro: FILTRO, protecao: PROTECAO,
+  tf: TF, sinal: SINAL, filtro: FILTRO, protecao: PROTECAO,
   de: new Date(R.estado.velas[0].time * 1000).toISOString().slice(0, 10),
   ate: new Date(R.estado.velas[n - 1].time * 1000).toISOString().slice(0, 10),
   velas: n, dias: +dias.toFixed(0), ciclos: ciclos.length,
   acerto: +(ganhos / ciclos.length * 100).toFixed(1),
   bruto: +bruto.toFixed(2), custos: +custos.toFixed(2), liquido: +(bruto - custos).toFixed(2),
   porCiclo: +(bruto / ciclos.length).toFixed(2),
+  aberto: +aberto.toFixed(2),
+  custoAberto: +custoAberto.toFixed(2),
+  liquidoComAberto: +(bruto - custos + aberto - custoAberto).toFixed(2),
   primeiros500: r500
 };
 
@@ -176,6 +212,14 @@ const efeitos = filtros.map(([nome, f]) => {
   const b = ficam.reduce((s, q) => s + q.total, 0);
   return { nome, ciclos: ficam.length, bruto: +b.toFixed(2), cortadas: ciclos.length - ficam.length };
 });
+
+if (process.env.RESUME) {
+  console.log([TF, SINAL, 'rearmes=' + REARMES, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
+    'bruto=' + resumo.bruto, 'custos=' + resumo.custos, 'liquido=' + resumo.liquido,
+    'perdas=' + comparativo.perdas.n, 'aberto=' + resumo.aberto,
+    'com_aberto=' + resumo.liquidoComAberto, 'b500=' + resumo.primeiros500.liquido].join(' | '));
+  process.exit(0);
+}
 
 console.log(JSON.stringify({
   resumo,

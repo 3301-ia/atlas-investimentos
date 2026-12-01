@@ -19,7 +19,7 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 0.5,
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 0.5, limiar: 0.6, rearmes: 4,
               sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
 
   var S = {
@@ -181,6 +181,51 @@
     return 0;
   }
 
+  // O CONJUNTO DAS EMAS: conta quantos pares da escada 8/16/55/56/89/98/200
+  // estão na ordem de alta (e quantos na de baixa). Não é o cruzamento 8x16
+  // sozinho — é a pilha inteira, que é o que desenha a direção no gráfico.
+  function paresDaPilha(m, i) {
+    var seq = [m.e8[i], m.e16[i], m.ma55[i], m.ma56[i], m.ma89[i], m.ma98[i], m.ma200[i]];
+    var alta = 0, baixa = 0, total = 0;
+    for (var k = 0; k + 1 < seq.length; k++) {
+      var a = seq[k], b = seq[k + 1];
+      if (a == null || b == null || !isFinite(a) || !isFinite(b)) continue;
+      total++;
+      if (a > b) alta++; else if (a < b) baixa++;
+    }
+    return { alta: alta, baixa: baixa, total: total };
+  }
+
+  // Voto MTF: a pilha do tempo base pesa 3, cada tempo maior pesa 1 e o RSI
+  // do base entra com meio voto. Só há lado quando o saldo passa do limiar.
+  function pilhaMTF(v, externos) {
+    var m = S.ind, n = v.length, dir = new Array(n).fill(0);
+    var ponteiro = externos.map(function () { return 0; });
+    var PESO_BASE = 3, PESO_MAIOR = 1, PESO_RSI = 0.5;
+    for (var i = 0; i < n; i++) {
+      var t = v[i].time, alta = 0, baixa = 0, peso = 0;
+      var pb = paresDaPilha(m, i);
+      if (pb.total) { alta += PESO_BASE * pb.alta / pb.total; baixa += PESO_BASE * pb.baixa / pb.total; peso += PESO_BASE; }
+      if (m.rsi[i] != null) {
+        if (m.rsi[i] > 55) alta += PESO_RSI; else if (m.rsi[i] < 45) baixa += PESO_RSI;
+        peso += PESO_RSI;
+      }
+      for (var k = 0; k < externos.length; k++) {
+        var e = externos[k];
+        while (ponteiro[k] + 1 < e.velas.length && e.velas[ponteiro[k] + 1].time <= t) ponteiro[k]++;
+        var pm = paresDaPilha(e.ind, ponteiro[k]);
+        if (!pm.total) continue;
+        alta += PESO_MAIOR * pm.alta / pm.total;
+        baixa += PESO_MAIOR * pm.baixa / pm.total;
+        peso += PESO_MAIOR;
+      }
+      if (!peso) continue;
+      var saldo = (alta - baixa) / peso;   // -1 (tudo para baixo) a +1 (tudo para cima)
+      dir[i] = saldo >= CFG.limiar ? 1 : saldo <= -CFG.limiar ? -1 : 0;
+    }
+    return dir;
+  }
+
   // A série de direção do sinal escolhido. Reaproveita o motor do painel
   // (window.supertrendDir / window.confluenciaDir, do main.js) e o Imperial do
   // core, para o gatilho ser exatamente o mesmo indicador que está na tela.
@@ -200,6 +245,20 @@
     // mesmo cruzamento precisa estar vivo nos micro-tempos abaixo dele. É o
     // desenho do CONFLUATOR: as EMAs 8/16 andam entre as médias maiores e o
     // cruzamento delas é o gatilho; o micro-tempo é a confirmação.
+    // EMAs MTF: a pilha inteira no tempo do painel e nos três tempos maiores.
+    // O lado só nasce quando o conjunto concorda — é o "anual diz venda, então
+    // venda" que governa, com o 8x16 servindo de gatilho de timing.
+    if (CFG.sinal === 'emasmtf') {
+      var maiores = ['5m', '15m', '1h', '4h', '1d']
+        .filter(function (t) { return segTf(t) > segTf(CFG.tf); }).slice(0, 3);
+      var externos = [];
+      for (var q = 0; q < maiores.length; q++) {
+        var mv = null;
+        try { mv = await window.fetchCandles(CFG.ativo, maiores[q], 1500); } catch (e) { mv = null; }
+        if (Array.isArray(mv) && mv.length > 60) externos.push({ velas: mv, ind: indicadores(mv) });
+      }
+      return pilhaMTF(v, externos);
+    }
     if (CFG.sinal === 'cascata') {
       var base = typeof window.emaDir === 'function' ? window.emaDir(v, 8, 16)
         : (typeof window.confluenciaDir === 'function' ? window.confluenciaDir(v, { nivel: 3 }, dirImperial) : null);
@@ -547,7 +606,12 @@
       }
       if (saiuH) {
         fechar(ctx, i, precoH, h.resultado > 0 ? 'trava de proteção' : 'zero');
-      } else if (rearmar && (p.reentradas || 0) < 4) {
+      } else if (rearmar && (p.reentradas || 0) >= CFG.rearmes) {
+        // sem rearme disponível a operação tem de fechar: sem isto a posição
+        // ficava presa esperando o alvo da trava e sumia do livro (o ciclo
+        // nunca entrava no resultado), o que inflava qualquer comparação
+        fechar(ctx, i, h.preco, 'zero');
+      } else if (rearmar && (p.reentradas || 0) < CFG.rearmes) {
         // A operação NÃO MORRE NO RUÍDO: o preço voltou ao ponto da contra-ordem,
         // a trava sai no zero e o principal é rearmado no mesmo preço, com o
         // mesmo alvo. É o que faz a venda no topo persistir até o movimento.
@@ -977,7 +1041,7 @@
       ' <label class="rc-campo"><span>ativo</span><select class="rc-sel" id="rc-ativo"><option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option><option value="ZECUSDT">ZEC</option></select></label>',
       ' <label class="rc-campo"><span>tempo</span><select class="rc-sel" id="rc-tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></label>',
       ' <label class="rc-campo"><span>lote</span><select class="rc-sel" id="rc-lote"><option value="0.01">0,01</option><option value="0.03">0,03</option><option value="0.06">0,06</option></select></label>',
-      ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
+      ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="emasmtf">EMAs MTF (pilha 8/16/55/56/89/98/200)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
       ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
       ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
       ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="auto">Stop vira trava</option><option value="nada">Stop normal</option></select></label>',
