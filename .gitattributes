@@ -1,0 +1,11 @@
+# Sem isto o git trata o PDF como texto: num clone no Windows com autocrlf o
+# LF vira CRLF dentro do arquivo e o /Length de cada stream deixa de bater, o
+# que quebra o PDF. As imagens e o vídeo seguem a mesma regra.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.mp4 binary
+*.woff2 binary
