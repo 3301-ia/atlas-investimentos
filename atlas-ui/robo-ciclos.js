@@ -938,10 +938,14 @@
       'select.rc-sel{border:1px solid ' + C.linha + ';border-radius:7px;padding:4px 6px;font-size:11px;font-family:inherit;background:#fff;color:' + C.tinta + '}',
       '.rc-btn{border:1px solid ' + C.linha + ';background:#fff;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;color:' + C.tinta + ';min-height:32px;font-family:inherit}',
       '.rc-btn.on{background:' + C.vermelho + ';border-color:' + C.vermelho + ';color:#fff}',
-      '.rc-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}',
-      '@media(max-width:820px){.rc-grid{grid-template-columns:1fr}}',
-      '@container (max-width:560px){.rc-grid{grid-template-columns:minmax(0,1fr)}.rc-graf{height:200px}}',
-      '.rc-bloco{border:1px solid ' + C.linha + ';border-radius:10px;padding:8px;background:#fff}',
+      // minmax(0,..) e min-width:0 nas colunas: sem isso a coluna da conta
+      // não encolhe abaixo do próprio conteúdo e passa por cima do gráfico,
+      // cobrindo os sinais e os rótulos de preço na gaveta estreita
+      '.rc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}',
+      '.rc-grid > *{min-width:0}',
+      '@media(max-width:820px){.rc-grid{grid-template-columns:minmax(0,1fr)}}',
+      '@container (max-width:640px){.rc-grid{grid-template-columns:minmax(0,1fr)}.rc-graf{height:220px}}',
+      '.rc-bloco{border:1px solid ' + C.linha + ';border-radius:10px;padding:8px;background:#fff;overflow:hidden;min-width:0}',
       '.rc-bloco h4{margin:0 0 6px;font-size:8.5px;letter-spacing:1px;text-transform:uppercase;color:' + C.fraco + ';font-weight:700}',
       '.rc-graf{height:250px;width:100%;border-radius:8px;overflow:hidden}',
       '@media(max-width:820px){.rc-graf{height:200px}}',
