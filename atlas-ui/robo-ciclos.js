@@ -766,6 +766,22 @@
     });
     S.serie = S.chart.addCandlestickSeries({ upColor: C.verde, downColor: C.vermelho, borderVisible: false, wickUpColor: C.verde, wickDownColor: C.vermelho });
   }
+  // Dimensiona o grafico pelo tamanho real da caixa e, se o v4 deixar o
+  // conteudo no tamanho antigo, reaplica: era isso que fazia o grafico passar
+  // por baixo do bloco da conta na gaveta estreita.
+  function ajustarGrafico() {
+    if (!S.chart || !el.graf) return;
+    var larg = Math.floor(el.graf.clientWidth), alt = Math.floor(el.graf.clientHeight);
+    if (!(larg > 0 && alt > 0)) return;
+    try {
+      if (typeof S.chart.resize === 'function') S.chart.resize(larg, alt);
+      else S.chart.applyOptions({ width: larg, height: alt });
+    } catch (e) { try { S.chart.applyOptions({ width: larg, height: alt }); } catch (e2) {} }
+    var interno = el.graf.querySelector('div');
+    if (interno && Math.abs(parseFloat(interno.style.width || '0') - larg) > 1) {
+      try { S.chart.applyOptions({ width: larg, height: alt }); } catch (e) {}
+    }
+  }
   function limpar() { S.linhas.forEach(function (l) { try { S.serie.removePriceLine(l); } catch (e) {} }); S.linhas = []; }
   function linha(preco, cor, titulo, tracejado) {
     try {
@@ -779,21 +795,17 @@
     // retomada quando o cartao ganhasse largura.
     var host = el.graf;
     if (typeof ResizeObserver !== 'undefined' && host && !el._rxObs) {
-      el._rxObs = new ResizeObserver(function () { try { desenhar(); } catch (e) {} });
+      el._rxObs = new ResizeObserver(function () {
+        // a gaveta anima a largura: medir na hora do aviso pega um tamanho
+        // intermediario e o grafico fica maior do que a coluna (visto: 330px
+        // de canvas dentro de 261px de caixa). Mede depois do quadro assentar.
+        requestAnimationFrame(function () { ajustarGrafico(); try { desenhar(); } catch (e) {} });
+      });
       el._rxObs.observe(host);
     }
     criarGrafico();
     if (!S.serie) return;
-    var larg = host ? host.clientWidth : 0, alt = host ? host.clientHeight : 0;
-    if (S.chart && larg > 0 && alt > 0) {
-      // resize() em vez de applyOptions condicional: o grafico nascido com 0 de
-      // largura reportava o tamanho certo em options() mas deixava os canvas em
-      // style.width:0px — medido aqui, 7 canvas com 0px de largura.
-      try {
-        if (typeof S.chart.resize === 'function') S.chart.resize(larg, alt);
-        else S.chart.applyOptions({ width: larg, height: alt });
-      } catch (e) {}
-    }
+    ajustarGrafico();
     var ctx = S.teste;
     var ate = ctx ? ctx.i : S.velas.length - 1;
     var de = Math.max(0, ate - 260);
@@ -1195,6 +1207,8 @@
     el.graf = card.querySelector('#rc-graf'); el.estado = card.querySelector('#rc-estado');
     el.disparo = card.querySelector('#rc-disparo'); el.livro = card.querySelector('#rc-livro');
     el.aviso = card.querySelector('#rc-aviso');
+    // API curta para conferir o gráfico de fora (tamanho e redesenho)
+    window.AtlasRoboCiclos = { desenhar: desenhar, ajustar: ajustarGrafico };
 
     el.rodar.addEventListener('click', preparar);
     el.play.addEventListener('click', tocar);

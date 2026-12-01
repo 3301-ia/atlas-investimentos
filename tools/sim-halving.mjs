@@ -129,6 +129,27 @@ const dias = (R.estado.velas[n - 1].time - R.estado.velas[0].time) / 86400;
 
 // os primeiros 500 ciclos: é o "ciclo de 500 períodos" pedido
 const p500 = ciclos.slice(0, 500);
+// quebra por ano de SAÍDA: o limiar tem de ser escolhido em 2024-2025 e
+// testado em 2026, sem olhar para o que 2026 fez.
+const porAno = {};
+ciclos.forEach(q => {
+  const ano = new Date(velas[Math.min(q.saida, velas.length - 1)].time * 1000).getUTCFullYear();
+  const a = porAno[ano] || (porAno[ano] = { ciclos: 0, ganhos: 0, bruto: 0, custos: 0 });
+  a.ciclos++;
+  a.bruto += q.total;
+  a.custos += custoCiclo(q);
+  if (q.total > 0) a.ganhos++;
+});
+Object.keys(porAno).forEach(a => {
+  const x = porAno[a];
+  x.acerto = +(x.ganhos / (x.ciclos || 1) * 100).toFixed(1);
+  x.bruto = +x.bruto.toFixed(2);
+  x.custos = +x.custos.toFixed(2);
+  x.liquido = +(x.bruto - x.custos).toFixed(2);
+  x.perdas = x.ciclos - x.ganhos;
+  delete x.ganhos;
+});
+
 const r500 = {
   ciclos: p500.length,
   acerto: +(p500.filter(q => q.total > 0).length / (p500.length || 1) * 100).toFixed(1),
@@ -158,6 +179,7 @@ const resumo = {
   aberto: +aberto.toFixed(2),
   custoAberto: +custoAberto.toFixed(2),
   liquidoComAberto: +(bruto - custos + aberto - custoAberto).toFixed(2),
+  porAno: porAno,
   primeiros500: r500
 };
 
@@ -218,7 +240,8 @@ if (process.env.RESUME) {
   console.log([TF, SINAL, 'rearmes=' + REARMES, 'limiar=' + LIMIAR, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
     'bruto=' + resumo.bruto, 'custos=' + resumo.custos, 'liquido=' + resumo.liquido,
     'perdas=' + comparativo.perdas.n, 'aberto=' + resumo.aberto,
-    'com_aberto=' + resumo.liquidoComAberto, 'b500=' + resumo.primeiros500.liquido].join(' | '));
+    'com_aberto=' + resumo.liquidoComAberto,
+    'anos=' + JSON.stringify(porAno)].join(' | '));
   process.exit(0);
 }
 
