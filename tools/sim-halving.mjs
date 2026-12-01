@@ -17,6 +17,8 @@ const PROTECAO = process.argv[4] || 'auto';
 const SINAL = process.argv[5] || 'ciclos';
 const REARMES = Number(process.argv[6] || 4);
 const LIMIAR = Number(process.argv[7] || 0.6);
+const ALVO_TRAVA = Number(process.argv[8] || 0.5);
+const CORTE_TRAVA = Number(process.argv[9] || 0.5);
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -90,7 +92,8 @@ async function paginaRede(tf, desde) {
 }
 
 /* ── motor ────────────────────────────────────────────────────────────── */
-const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR };
+const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
+  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA };
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();
@@ -114,13 +117,9 @@ for (let i = 0; i < n; i++) R.passo(true);
 const ciclos = R.estado.teste.ciclos;
 const ind = R.estado.ind;
 
-// custo igual ao do motor
-const custoCiclo = q => {
-  const t = q.tamanho || CFG.lote;
-  const fills = 2 * (1 + (q.reentradas || 0)) + 2 * ((q.lista || []).length) + (q.motivo === 'trava de proteção' ? 2 : 0);
-  const precoMedio = (q.entrada + q.precoSaida) / 2;
-  return fills * (0.0004 * precoMedio * t + 0.01 * t);
-};
+// o custo vem do próprio motor (uma só fonte): antes havia aqui uma cópia que
+// cobrava cada fill da escada ao lote inteiro e escondia o custo real.
+const custoCiclo = q => R.custoCiclo(q);
 
 const bruto = ciclos.reduce((s, q) => s + q.total, 0);
 const custos = ciclos.reduce((s, q) => s + custoCiclo(q), 0);
@@ -236,8 +235,57 @@ const efeitos = filtros.map(([nome, f]) => {
   return { nome, ciclos: ficam.length, bruto: +b.toFixed(2), cortadas: ciclos.length - ficam.length };
 });
 
+// RAIO-X DAS TRAVAS: separa a escada (alvo/corte) da contra-ordem do stop,
+// com o custo de 2 fills por trava, para ver de onde vem o negativo.
+if (process.env.DIAG) {
+  const escada = { total: 0, alvo: 0, alvoBruto: 0, corte: 0, corteBruto: 0, custo: 0 };
+  const porNivel = {};
+  let hedgeBruto = 0, hedgeCiclos = 0, principalTotal = 0, comRearme = { n: 0, total: 0, ganhos: 0 };
+  const comEscadaNeg = { n: 0, total: 0 };
+  const rPorRearme = {};
+  ciclos.forEach(q => {
+    principalTotal += q.principal + (q.hedge || 0);
+    if (q.hedge) { hedgeBruto += q.hedge; hedgeCiclos++; }
+    (q.lista || []).forEach(t => {
+      escada.total++;
+      escada.bruto = (escada.bruto || 0) + t.resultado;
+      const custo = 2 * (0.0004 * t.preco * t.tamanho + 0.01 * t.tamanho);
+      escada.custo += custo;
+      const niv = porNivel[t.nivel] || (porNivel[t.nivel] = { n: 0, alvo: 0, corte: 0, bruto: 0, custo: 0 });
+      niv.n++; niv.bruto += t.resultado; niv.custo += custo;
+      if (t.estado === 'alvo') { escada.alvo++; escada.alvoBruto += t.resultado; niv.alvo++; }
+      else if (t.estado === 'corte') { escada.corte++; escada.corteBruto += t.resultado; niv.corte++; }
+    });
+    if ((q.travas || 0) < 0) { comEscadaNeg.n++; comEscadaNeg.total += q.travas; }
+    if (q.reentradas) {
+      comRearme.n++; comRearme.total += q.total; if (q.total > 0) comRearme.ganhos++;
+      const k = q.reentradas;
+      const a = rPorRearme[k] || (rPorRearme[k] = { n: 0, total: 0 });
+      a.n++; a.total += q.total;
+    }
+  });
+  const arred = x => +x.toFixed(2);
+  console.log(JSON.stringify({
+    resumo: resumo, escada: {
+      travas: escada.total, bruto: arred(escada.bruto || 0), custo: arred(escada.custo),
+      liquido: arred((escada.bruto || 0) - escada.custo),
+      alvo: { n: escada.alvo, bruto: arred(escada.alvoBruto) },
+      corte: { n: escada.corte, bruto: arred(escada.corteBruto) },
+      mediaPorTrava: arred((escada.bruto || 0) / (escada.total || 1)),
+      custoPorTrava: arred(escada.custo / (escada.total || 1))
+    },
+    porNivel: Object.keys(porNivel).sort((a, b) => a - b).map(k => ({ nivel: +k, ...porNivel[k], bruto: arred(porNivel[k].bruto), custo: arred(porNivel[k].custo) })),
+    contraOrdem: { ciclos: hedgeCiclos, bruto: arred(hedgeBruto) },
+    ciclosComEscadaNegativa: { n: comEscadaNeg.n, total: arred(comEscadaNeg.total) },
+    principal: arred(principalTotal),
+    rearmes: { n: comRearme.n, total: arred(comRearme.total), ganhos: comRearme.ganhos,
+      porNumero: Object.keys(rPorRearme).sort((a, b) => a - b).map(k => ({ rearmes: +k, n: rPorRearme[k].n, total: arred(rPorRearme[k].total) })) }
+  }, null, 1));
+  process.exit(0);
+}
+
 if (process.env.RESUME) {
-  console.log([TF, SINAL, 'rearmes=' + REARMES, 'limiar=' + LIMIAR, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
+  console.log([TF, SINAL, 'rearmes=' + REARMES,     'limiar=' + LIMIAR, 'alvoTrava=' + ALVO_TRAVA, 'corte=' + CORTE_TRAVA, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
     'bruto=' + resumo.bruto, 'custos=' + resumo.custos, 'liquido=' + resumo.liquido,
     'perdas=' + comparativo.perdas.n, 'aberto=' + resumo.aberto,
     'com_aberto=' + resumo.liquidoComAberto,

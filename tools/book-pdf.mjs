@@ -79,13 +79,10 @@ async function rodarMotor(v) {
   return { R, ciclos: R.estado.teste.ciclos, velas: R.estado.velas };
 }
 
-// mesmo custo do motor: 0,04% do nocional + 1 tick, por fill
-function custoCiclo(q, lote) {
-  const t = q.tamanho || lote;
-  const fills = 2 * (1 + (q.reentradas || 0)) + 2 * ((q.lista || []).length) + (q.motivo === 'trava de proteção' ? 2 : 0);
-  const precoMedio = (q.entrada + q.precoSaida) / 2;
-  return fills * (0.0004 * precoMedio * t + 0.01 * t);
-}
+// custo do próprio motor (0,04% do nocional + 1 tick por fill, cada fill no
+// seu tamanho): antes era uma cópia que cobrava a trava da escada ao lote
+// inteiro e inflava o custo de todos os ciclos com escada.
+let custoCicloMotor = null;
 
 /* ── PDF mínimo: A4, Helvetica, tabela em páginas ─────────────────────── */
 const L = 595, A = 842, M = 36;
@@ -161,9 +158,10 @@ const dataHora = t => {
 /* ── montagem do relatório ────────────────────────────────────────────── */
 const todas = await velas(CFG.tf, 4000);
 const v = todas.slice(Math.max(0, todas.length - JANELA));
-const { ciclos, velas: serie } = await rodarMotor(v);
+const { R, ciclos, velas: serie } = await rodarMotor(v);
+custoCicloMotor = q => R.custoCiclo(q);
 
-const custos = ciclos.map(q => custoCiclo(q, CFG.lote));
+const custos = ciclos.map(q => custoCicloMotor(q));
 const custoTotal = custos.reduce((s, x) => s + x, 0);
 const bruto = ciclos.reduce((s, q) => s + q.total, 0);
 const ganhos = ciclos.filter(q => q.total > 0);

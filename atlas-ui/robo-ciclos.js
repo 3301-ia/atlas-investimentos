@@ -586,12 +586,19 @@
   // por unidade. Um ciclo tem 2 fills por perna (entrada e saída), 2 por trava
   // da escada e 2 extras quando o stop vira contra-ordem — contar só a entrada
   // e a saída subestimava o custo justamente nos ciclos que mais giram.
+  // Cada fill paga sobre o SEU tamanho. A trava da escada é 0,6 do lote, e
+  // cobrar-lhe 1,0 inflava o custo de todas as operações com escada (a maior
+  // parte dos fills) e fazia a escada parecer no vermelho.
   function custoCiclo(q) {
     var t = q.tamanho || CFG.lote;
-    var travas = (q.lista || []).length;
-    var fills = 2 * (1 + (q.reentradas || 0)) + 2 * travas + (q.motivo === 'trava de proteção' ? 2 : 0);
     var precoMedio = (q.entrada + q.precoSaida) / 2;
-    return fills * (0.0004 * precoMedio * t + 0.01 * t);
+    var fill = function (preco, tam) { return 0.0004 * preco * tam + 0.01 * tam; };
+    var custo = 2 * (1 + (q.reentradas || 0)) * fill(precoMedio, t);
+    (q.lista || []).forEach(function (tr) {
+      custo += 2 * fill(tr.preco || precoMedio, tr.tamanho || t);
+    });
+    if (q.motivo === 'trava de proteção') custo += 2 * fill(precoMedio, t);
+    return custo;
   }
 
   // ── CARTEIRAS (futuros): reserva de 10% do lucro + saque a cada 15 dias ──
@@ -1233,5 +1240,5 @@
   window.RoboCiclos = { preparar: preparar, passo: passo, estado: S, config: CFG, pintar: pintarTeste, desenhar: desenhar,
     direcao: function () { return S.dir; }, definirSinal: function (s) { CFG.sinal = s; }, construirDirecao: construirDirecao,
     diagnostico: function (janela) { return diagnostico(S.teste, janela); },
-    mtf: mtf, contra: contra, carteiras: carteiras };
+    mtf: mtf, contra: contra, carteiras: carteiras, custoCiclo: custoCiclo };
 })();
