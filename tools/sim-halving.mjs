@@ -16,6 +16,7 @@ const FILTRO = process.argv[3] || 'base';
 const PROTECAO = process.argv[4] || 'auto';
 const SINAL = process.argv[5] || 'ciclos';
 const REARMES = Number(process.argv[6] || 4);
+const LIMIAR = Number(process.argv[7] || 0.6);
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -89,7 +90,7 @@ async function paginaRede(tf, desde) {
 }
 
 /* ── motor ────────────────────────────────────────────────────────────── */
-const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES };
+const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR };
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();
@@ -214,7 +215,7 @@ const efeitos = filtros.map(([nome, f]) => {
 });
 
 if (process.env.RESUME) {
-  console.log([TF, SINAL, 'rearmes=' + REARMES, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
+  console.log([TF, SINAL, 'rearmes=' + REARMES, 'limiar=' + LIMIAR, 'ciclos=' + resumo.ciclos, 'acerto=' + resumo.acerto + '%',
     'bruto=' + resumo.bruto, 'custos=' + resumo.custos, 'liquido=' + resumo.liquido,
     'perdas=' + comparativo.perdas.n, 'aberto=' + resumo.aberto,
     'com_aberto=' + resumo.liquidoComAberto, 'b500=' + resumo.primeiros500.liquido].join(' | '));

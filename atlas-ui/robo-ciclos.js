@@ -78,8 +78,12 @@
       if (e8[i - 1] <= e16[i - 1] && e8[i] > e16[i]) cruzes.push({ i: i, dir: 'alta' });
       else if (e8[i - 1] >= e16[i - 1] && e8[i] < e16[i]) cruzes.push({ i: i, dir: 'baixa' });
     }
+    var fora = adxCalc(v, 14);
     return {
       e8: e8, e16: e16, rsi: rsiCalc(cl, 14), atr: atrCalc(v, 14), cruzes: cruzes,
+      // ADX com DI+/DI- (força e lado do movimento) e estrutura de topos/fundos
+      adx: fora.adx, dmais: fora.dmais, dmenos: fora.dmenos,
+      estrutura: estruturaCalc(v, 20),
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -184,6 +188,69 @@
   // O CONJUNTO DAS EMAS: conta quantos pares da escada 8/16/55/56/89/98/200
   // estão na ordem de alta (e quantos na de baixa). Não é o cruzamento 8x16
   // sozinho — é a pilha inteira, que é o que desenha a direção no gráfico.
+  // ADX de Wilder com DI+/DI-: mede se o mercado anda (>=20) e para que lado.
+  function adxCalc(v, p) {
+    var n = v.length;
+    var adx = new Array(n).fill(null), dmais = new Array(n).fill(null), dmenos = new Array(n).fill(null);
+    if (n < p * 3) return { adx: adx, dmais: dmais, dmenos: dmenos };
+    var tr = [], pos = [], neg = [];
+    for (var i = 1; i < n; i++) {
+      var a = v[i].high, b = v[i].low, f = v[i].close, fa = v[i - 1].close;
+      tr.push(Math.max(a - b, Math.abs(a - fa), Math.abs(b - fa)));
+      var subiu = a - v[i - 1].high, desceu = v[i - 1].low - b;
+      pos.push(subiu > desceu && subiu > 0 ? subiu : 0);
+      neg.push(desceu > subiu && desceu > 0 ? desceu : 0);
+    }
+    var suave = function (arr) {
+      var out = new Array(arr.length).fill(null), soma = 0;
+      for (var k = 0; k < arr.length; k++) {
+        if (k < p) { soma += arr[k]; if (k === p - 1) out[k] = soma; }
+        else out[k] = out[k - 1] - out[k - 1] / p + arr[k];
+      }
+      return out;
+    };
+    var trS = suave(tr), pS = suave(pos), nS = suave(neg);
+    var dx = new Array(tr.length).fill(null);
+    for (var k = 0; k < tr.length; k++) {
+      if (!trS[k]) continue;
+      var diP = 100 * pS[k] / trS[k], diN = 100 * nS[k] / trS[k], soma2 = diP + diN;
+      dmais[k + 1] = diP; dmenos[k + 1] = diN;
+      dx[k] = soma2 ? 100 * Math.abs(diP - diN) / soma2 : 0;
+    }
+    var media = null, cont = 0, soma = 0;
+    for (var j = 0; j < dx.length; j++) {
+      if (dx[j] == null) continue;
+      if (media == null) {
+        soma += dx[j]; cont++;
+        if (cont >= p) { media = soma / cont; adx[j + 1] = media; }
+      } else {
+        media = (media * (p - 1) + dx[j]) / p;
+        adx[j + 1] = media;
+      }
+    }
+    return { adx: adx, dmais: dmais, dmenos: dmenos };
+  }
+
+  // ESTRUTURA: topos e fundos mais altos nesta janela do que na anterior.
+  function estruturaCalc(v, janela) {
+    var n = v.length, out = new Array(n).fill(0);
+    for (var i = janela * 2; i < n; i++) {
+      var altaAgora = -Infinity, altaAntes = -Infinity;
+      var baixaAgora = Infinity, baixaAntes = Infinity;
+      for (var k = 0; k < janela; k++) {
+        var x = v[i - k], y = v[i - janela - k];
+        if (x.high > altaAgora) altaAgora = x.high;
+        if (y.high > altaAntes) altaAntes = y.high;
+        if (x.low < baixaAgora) baixaAgora = x.low;
+        if (y.low < baixaAntes) baixaAntes = y.low;
+      }
+      var sobe = altaAgora > altaAntes && baixaAgora > baixaAntes;
+      var desce = altaAgora < altaAntes && baixaAgora < baixaAntes;
+      out[i] = sobe ? 1 : desce ? -1 : 0;
+    }
+    return out;
+  }
+
   function paresDaPilha(m, i) {
     var seq = [m.e8[i], m.e16[i], m.ma55[i], m.ma56[i], m.ma89[i], m.ma98[i], m.ma200[i]];
     var alta = 0, baixa = 0, total = 0;
@@ -208,6 +275,17 @@
       if (pb.total) { alta += PESO_BASE * pb.alta / pb.total; baixa += PESO_BASE * pb.baixa / pb.total; peso += PESO_BASE; }
       if (m.rsi[i] != null) {
         if (m.rsi[i] > 55) alta += PESO_RSI; else if (m.rsi[i] < 45) baixa += PESO_RSI;
+        peso += PESO_RSI;
+      }
+      // ADX só vota quando há tendência de verdade (>= 20) e o lado vem do
+      // DI, não do próprio ADX (que é só força).
+      if (m.adx && m.adx[i] != null && m.adx[i] >= 20 && m.dmais[i] != null) {
+        if (m.dmais[i] > m.dmenos[i]) alta += PESO_RSI; else baixa += PESO_RSI;
+        peso += PESO_RSI;
+      }
+      // Estrutura: topos e fundos mais altos = alta; mais baixos = baixa.
+      if (m.estrutura && m.estrutura[i]) {
+        if (m.estrutura[i] > 0) alta += PESO_RSI; else baixa += PESO_RSI;
         peso += PESO_RSI;
       }
       for (var k = 0; k < externos.length; k++) {
@@ -1042,6 +1120,7 @@
       ' <label class="rc-campo"><span>tempo</span><select class="rc-sel" id="rc-tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></label>',
       ' <label class="rc-campo"><span>lote</span><select class="rc-sel" id="rc-lote"><option value="0.01">0,01</option><option value="0.03">0,03</option><option value="0.06">0,06</option></select></label>',
       ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="emasmtf">EMAs MTF (pilha 8/16/55/56/89/98/200)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
+      ' <label class="rc-campo"><span>limiar MTF</span><select class="rc-sel" id="rc-limiar"><option value="0.5">0,5</option><option value="0.6" selected>0,6</option><option value="0.7">0,7</option></select></label>',
       ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
       ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
       ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="auto">Stop vira trava</option><option value="nada">Stop normal</option></select></label>',
@@ -1070,6 +1149,8 @@
     el.lote = card.querySelector('#rc-lote'); el.ms = card.querySelector('#rc-ms');
     el.sinal = card.querySelector('#rc-sinal');
     el.sinal.value = CFG.sinal;
+    el.limiar = card.querySelector('#rc-limiar');
+    el.limiar.value = String(CFG.limiar);
     el.alvos = card.querySelector('#rc-alvos');
     el.alvos.value = CFG.alvos;
     el.filtro = card.querySelector('#rc-filtro');
@@ -1090,6 +1171,12 @@
     });
     el.alvos.addEventListener('change', function () {
       CFG.alvos = el.alvos.value;
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
+    el.limiar.addEventListener('change', function () {
+      CFG.limiar = Number(el.limiar.value);
       var velas = S.velas.slice();
       parar();
       if (velas.length > 80) preparar(velas); else preparar();
