@@ -430,8 +430,7 @@
       var c = S.teste, bruto = 0, custo = 0;
       c.ciclos.forEach(function (q) {
         bruto += q.total;
-        var nocional = (q.entrada + q.precoSaida) * q.tamanho;
-        custo += nocional * 0.0004 + 0.02 * q.tamanho;   // 0,04% por lado + 1 tick por lado
+        custo += custoCiclo(q);
       });
       contas[chave] = { ciclos: c.ciclos.length, bruto: +bruto.toFixed(2), custo: +custo.toFixed(2),
                         liquido: +(bruto - custo).toFixed(2) };
@@ -444,6 +443,18 @@
              somaBruta: +(contas.maior.bruto + contas.menor.bruto).toFixed(2),
              somaCusto: +(contas.maior.custo + contas.menor.custo).toFixed(2),
              somaLiquida: +(contas.maior.liquido + contas.menor.liquido).toFixed(2) };
+  }
+
+  // CUSTO DE EXECUÇÃO: cada fill paga 0,04% do nocional e mais 1 tick (0,01)
+  // por unidade. Um ciclo tem 2 fills por perna (entrada e saída), 2 por trava
+  // da escada e 2 extras quando o stop vira contra-ordem — contar só a entrada
+  // e a saída subestimava o custo justamente nos ciclos que mais giram.
+  function custoCiclo(q) {
+    var t = q.tamanho || CFG.lote;
+    var travas = (q.lista || []).length;
+    var fills = 2 * (1 + (q.reentradas || 0)) + 2 * travas + (q.motivo === 'trava de proteção' ? 2 : 0);
+    var precoMedio = (q.entrada + q.precoSaida) / 2;
+    return fills * (0.0004 * precoMedio * t + 0.01 * t);
   }
 
   // ── CARTEIRAS (futuros): reserva de 10% do lucro + saque a cada 15 dias ──
@@ -465,7 +476,7 @@
     var n = S.velas.length;
     for (var i = 0; i < n; i++) passo(true);
     var c = S.teste;
-    var caixa = inicial, reserva = 0, sacado = 0, pico = inicial, queda = 0;
+    var caixa = inicial, reserva = 0, sacado = 0, pico = inicial, queda = 0, custoTotal = 0;
     var marca = S.velas[0].time, baseJanela = inicial, janelas = 0, historia = [];
     c.ciclos.forEach(function (q) {
       // cada rearme carrega um stop de 1R próprio: o risco do ciclo é
@@ -474,7 +485,11 @@
       var pernas = 1 + (q.reentradas || 0);
       var riscoUsd = Math.abs(q.risco) * (q.tamanho || CFG.lote) * pernas;
       if (!(riscoUsd > 0)) return;
-      var r = q.total / riscoUsd;
+      // a corretora cobra por fill: o ciclo só entra na carteira depois do
+      // custo, senão a carteira mostra o lucro que a taxa leva embora
+      var custo = custoCiclo(q);
+      custoTotal += custo;
+      var r = (q.total - custo) / riscoUsd;
       var pnl = caixa * (riscoPct / 100) * r;
       if (pnl > 0) { var res = pnl * reservaPct / 100; reserva += res; pnl -= res; }
       caixa += pnl;
@@ -497,7 +512,7 @@
     Object.assign(CFG, antes);
     var total2 = caixa + reserva + sacado;
     return { inicial: inicial, caixaFinal: +caixa.toFixed(2), reserva: +reserva.toFixed(2),
-             sacado: +sacado.toFixed(2), total: +total2.toFixed(2),
+             sacado: +sacado.toFixed(2), total: +total2.toFixed(2), custos: +custoTotal.toFixed(2),
              retornoPct: +((total2 / inicial - 1) * 100).toFixed(1), quedaPct: +queda.toFixed(1),
              ciclos: c.ciclos.length, janelasDe15d: janelas, historia: historia };
   }
@@ -676,6 +691,7 @@
       p.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (t.preco - v.close) * (-p.lado) * t.tamanho; });
     }
     var acertos = ctx.ciclos.filter(function (c) { return c.total > 0; }).length;
+    var custos = ctx.ciclos.reduce(function (s, q) { return s + custoCiclo(q); }, 0);
     var cls = function (x) { return x >= 0 ? 'rc-pos' : 'rc-neg'; };
     el.estado.innerHTML = [
       ['estado', p ? '<span class="' + (p.lado === 1 ? 'rc-pos' : 'rc-neg') + '">' + (p.lado === 1 ? 'COMPRADO' : 'VENDIDO') + '</span>' : 'fora do mercado'],
@@ -686,7 +702,11 @@
       ['resultado aberto', '<span class="' + cls(aberto) + '">' + usd(aberto) + '</span>'],
       ['ciclos fechados', String(ctx.ciclos.length)],
       ['acerto', ctx.ciclos.length ? Math.round(acertos / ctx.ciclos.length * 100) + '%' : '--'],
-      ['resultado acumulado', '<span class="' + cls(ctx.equity + aberto) + '">' + usd(ctx.equity + aberto) + '</span>']
+      ['resultado acumulado', '<span class="' + cls(ctx.equity + aberto) + '">' + usd(ctx.equity + aberto) + '</span>'],
+      // sem a linha de custo o painel mostrava um lucro que a corretora leva:
+      // taxa por fill + 1 tick, contando travas e rearmes
+      ['custos', '<span class="rc-neg">−' + n(custos, 2) + '</span>'],
+      ['líquido', '<span class="' + cls(ctx.equity + aberto - custos) + '">' + usd(ctx.equity + aberto - custos) + '</span>']
     ].map(function (l) { return '<i>' + l[0] + '</i><b>' + l[1] + '</b>'; }).join('');
 
     // livro de ordens vivo

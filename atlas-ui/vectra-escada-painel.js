@@ -264,16 +264,32 @@
         el.corpo.innerHTML = '<div class="ep-vazio">Rodando o robô cíclico em papel sobre a série do estudo…</div>';
         // a conferência reproduz o relatório, cujos alvos são 2R de ATR, sem
         // filtro de base e com stop normal: aqui o robô roda nesse modo para os
-        // números baterem
+        // números baterem. O modo é emprestado: sem devolver no fim, a aba
+        // Ciclos ficava com “Base a favor” e “Stop vira trava” na tela e o
+        // motor rodando livre e sem trava.
+        var antesCfg = rc.config ? { alvos: rc.config.alvos, filtro: rc.config.filtro, hedge: rc.config.hedge } : null;
+        var devolverCfg = function () {
+          if (!antesCfg) return;
+          rc.config.alvos = antesCfg.alvos; rc.config.filtro = antesCfg.filtro; rc.config.hedge = antesCfg.hedge;
+          var carta = document.getElementById('robo-ciclos-card');
+          if (carta) {
+            var a = carta.querySelector('#rc-alvos'), f = carta.querySelector('#rc-filtro'), h = carta.querySelector('#rc-hedge');
+            if (a) a.value = rc.config.alvos;
+            if (f) f.value = rc.config.filtro;
+            if (h) h.value = rc.config.hedge;
+          }
+        };
         if (rc.config) { rc.config.alvos = 'atr'; rc.config.filtro = 'livre'; rc.config.hedge = 'nada'; }
         rc.preparar(serieEstudoCache).then(function () {
           var n = 0;
           // avança vela por vela, em silêncio; o gráfico é pintado uma vez no fim
           while (rc.passo(true) && n++ < 40000) {}
           try { rc.pintar(); } catch (e) {}
+          devolverCfg();
           window.__vxEstudoNoRobo = 'pronto';
           renderizar(el);
         }).catch(function () {
+          devolverCfg();
           window.__vxEstudoNoRobo = 'pronto';
           renderizar(el);
         });
