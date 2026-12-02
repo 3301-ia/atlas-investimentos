@@ -66,6 +66,8 @@
               fvgFiltro: true,
               // BTC.D (Vectra Correlation): filtro de regime macro (requer dados externos)
               btcdFiltro: false,
+              // Sniper Trigger (ZEMA-KAMA Offset): gatilho alternativo de entrada
+              sniperFiltro: true,
               // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
               modo: 'simples',            // 'simples' | 'grid'
               gridMaxOrdens: 4,
@@ -148,6 +150,35 @@
     }
     return out;
   }
+  // ZEMA: Zero-Lag EMA. Antecipa a curva subtraindo o lag estimado.
+  function zemaCalc(cl, len) {
+    len = len || 8;
+    var lag = Math.max(1, Math.floor((len - 1) / 2));
+    var src = cl.map(function (c, i) { return i >= lag ? c + (c - cl[i - lag]) : c; });
+    return ema(src, len);
+  }
+  // KAMA: Kaufman Adaptive Moving Average com Efficiency Ratio.
+  // Retorna { kama: array, er: array }.
+  function kamaCalc(cl, len) {
+    len = len || 21;
+    var n = cl.length;
+    var kama = new Array(n).fill(null);
+    var er = new Array(n).fill(0);
+    var fastSc = 2.0 / (2.0 + 1.0);
+    var slowSc = 2.0 / (30.0 + 1.0);
+    var prev = null;
+    for (var i = 0; i < n; i++) {
+      if (i < len) { kama[i] = cl[i]; continue; }
+      var change = Math.abs(cl[i] - cl[i - len]);
+      var vol = 0;
+      for (var j = i - len + 1; j <= i; j++) vol += Math.abs(cl[j] - cl[j - 1]);
+      er[i] = vol !== 0 ? change / vol : 0;
+      var sc = Math.pow(er[i] * (fastSc - slowSc) + slowSc, 2);
+      prev = (prev === null) ? cl[i] : prev + sc * (cl[i] - prev);
+      kama[i] = prev;
+    }
+    return { kama: kama, er: er };
+  }
   function indicadores(v) {
     var cl = v.map(function (x) { return x.close; });
     var e55 = ema(cl, 55), m56 = smaCalc(cl, 56), m89 = smaCalc(cl, 89), e98 = ema(cl, 98), e200 = ema(cl, 200);
@@ -158,6 +189,7 @@
       else if (e8[i - 1] >= e16[i - 1] && e8[i] < e16[i]) cruzes.push({ i: i, dir: 'baixa' });
     }
     var fora = adxCalc(v, 14);
+    var kamaRes = kamaCalc(cl, 21);
     // CVD institucional: fluxo agressor acumulado (taker*2 - volume). A inclinação
     // de 60 velas dá o lado do fluxo — medido no relatório como um dos melhores
     // indicadores isolados (+211,63 líquido, 96,2% acerto).
@@ -183,6 +215,10 @@
       gann: gannCalc(v),
       // FVG: Fair Value Gaps + Order Blocks + ímã magnético (suporte/resistência)
       fvg: fvgCalc(v),
+      // Sniper Trigger: ZEMA (zero-lag) + KAMA (com ER) + offset channel
+      zema: zemaCalc(cl, 8),
+      kamaSniper: kamaRes.kama,
+      erSniper: kamaRes.er,
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -341,6 +377,41 @@
     // pressão magnética contra o lado
     if (lado === 1 && f.magBias === 'bear' && f.distUp < atr * 2) return false;
     if (lado === -1 && f.magBias === 'bull' && f.distDn < atr * 2) return false;
+    return true;
+  }
+
+  // Sniper Trigger (Camada 7): ZEMA-KAMA Offset como filtro de entrada.
+  // Bloqueia entrada se ER < 0.28 (lateral), se ZEMA não rompeu o offset,
+  // se volume delta não concorda, ou se não há espaço (RevRSI).
+  function passaFiltroSniper(i, lado) {
+    if (!CFG.sniperFiltro) return true;
+    var m = S.ind;
+    if (!m || !m.zema || !m.kamaSniper || !m.erSniper || !m.atr) return true;
+    var er = m.erSniper[i];
+    if (er == null || er < 0.28) return false;
+    var zema = m.zema[i], kama = m.kamaSniper[i], atr = m.atr[i];
+    if (zema == null || kama == null || atr == null || !(atr > 0)) return true;
+    var off = atr * 0.25;
+    var v = S.velas[i];
+    // volume delta
+    var volDelta = 0;
+    if (v.volume && v.high > v.low) {
+      volDelta = ((v.close - v.low) - (v.high - v.close)) / (v.high - v.low) * (v.volume || 1);
+    }
+    if (lado === 1) {
+      if (!(zema > kama + off && v.close > kama + off)) return false;
+      if (!(volDelta > 0)) return false;
+      // room to buy: close < rev_70 - 0.5*ATR
+      if (m.revRsi70 && m.revRsi70[i] != null) {
+        if (!(v.close < m.revRsi70[i] - atr * 0.5)) return false;
+      }
+    } else {
+      if (!(zema < kama - off && v.close < kama - off)) return false;
+      if (!(volDelta < 0)) return false;
+      if (m.revRsi30 && m.revRsi30[i] != null) {
+        if (!(v.close > m.revRsi30[i] + atr * 0.5)) return false;
+      }
+    }
     return true;
   }
 
@@ -1146,7 +1217,7 @@
     // ENTRADA INICIAL (camada 1)
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s)) {
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s)) {
         var ent = v.close;
         var risco = CFG.stop * atr;
         var layer = { entrada: ent, tamanho: CFG.lote, i: i };
@@ -1236,7 +1307,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao
