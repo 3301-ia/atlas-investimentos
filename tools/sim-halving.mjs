@@ -18,9 +18,12 @@ const SINAL = process.argv[5] || 'ciclos';
 const REARMES = Number(process.argv[6] || 4);
 const LIMIAR = Number(process.argv[7] || 0.6);
 const ALVO_TRAVA = Number(process.argv[8] || 0.5);
-const CORTE_TRAVA = Number(process.argv[9] || 0.5);
+const CORTE_TRAVA = Number(process.argv[9] || 0);   // 0 = trava sem stop
 // VETO=di|rsi: o lado só passa se o indicador não apontar ao contrário
 const VETO = process.env.VETO || '';
+// TRAVA=parcial: cada nível realiza parte da principal (1 fill, sem posição
+// contrária). Sem a variável, a trava é a contrária do relatório de 20/11.
+const TRAVA = process.env.TRAVA || 'contraria';
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -95,7 +98,7 @@ async function paginaRede(tf, desde) {
 
 /* ── motor ────────────────────────────────────────────────────────────── */
 const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
-  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO };
+  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA };
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();

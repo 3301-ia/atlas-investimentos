@@ -29,7 +29,7 @@ const CFG = {
   rearmes: 4,
   limiar: Number(process.env.LIMIAR || 0.6),
   alvoTrava: Number(process.env.ALVO_TRAVA || 0.75),
-  corte: Number(process.env.CORTE || 2.0)
+  corte: Number(process.env.CORTE || 0)
 };
 const DESDE = Number(process.env.DESDE || HALVING);
 const JANELA = Number(process.env.JANELA || 0);   // 0 = desde o halving
@@ -248,7 +248,7 @@ const W = L - M * 2;
 
 // cabeçalho
 pdf.texto(M, A - M - 6, 'VECTRA · LIVRO DO ROBÔ EM PAPEL', { size: 16, bold: true, cor: [0.78, 0.63, 0.0] });
-pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · trava alvo ${num(R.config.alvoTrava, 1)}R · trava corte ${num(R.config.corte, 1)}R · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal} (limiar ${num(R.config.limiar, 1)})`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
+pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · trava alvo ${num(R.config.alvoTrava, 1)}R · trava ${R.config.corte > 0 ? 'corte ' + num(R.config.corte, 1) + 'R' : 'sem stop'} · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal} (limiar ${num(R.config.limiar, 1)})`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
 const SEG = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 const dias = serie.length * (SEG[CFG.tf] || 900) / 86400;
 pdf.texto(M, A - M - 40, `período ${dataHora(serie[0].time)} a ${dataHora(serie[serie.length - 1].time)} · ${serie.length} velas · ${num(dias, 1)} dias · fechamento ${num(serie[serie.length - 1].close)}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });

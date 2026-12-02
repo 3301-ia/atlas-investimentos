@@ -175,7 +175,7 @@ const R = win.RoboCiclos;
 await new Promise(r => setTimeout(r, 150));
 Object.assign(R.config, {
   ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: 'base', hedge: 'auto', sinal: 'emasmtf',
-  lote: 0.01, rearmes: 4, limiar: LIMIAR, alvoTrava: 0.75, corte: 2.0
+  lote: 0.01, rearmes: 4, limiar: LIMIAR, alvoTrava: 0.75, corte: 0
 });
 
 const velas = (await pagina(TF, HALVING)).filter(c => c.time >= HALVING);

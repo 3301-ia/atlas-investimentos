@@ -26,8 +26,15 @@
   // trava alvo 0,75R: na matriz refeita (tools/oos-matriz.mjs) é a melhor soma
   // nos três tempos, tanto em 2024-25 quanto em 2026 — 15m +1.685,22/+751,72,
   // 1h +1.876,20/+957,70, 4h +1.706,05/+478,37.
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 2.0, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
-              sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
+  // corte 0 = a trava não tem stop (só sai no alvo ou no fim do ciclo): ganha
+  // nos três tempos — 15m +2.458,60 contra +2.436,94 em 2,0R, 1h +2.853,46,
+  // 4h +2.187,84. Era o ponto que o dono apontava: trava não é stop.
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
+              sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '',
+              // 'contraria' = cada trava é uma posição de lado oposto (relatório de
+              // 20/11). 'parcial' = a trava encerra parte da principal no nível, sem
+              // posição contrária e sem stop/alvo próprio (o mecanismo que o dono descreve).
+              travaModo: 'contraria', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -433,14 +440,16 @@
     // livro-caixa: pernas encerradas (realizado) + a perna viva (se houver) +
     // a contra-ordem de proteção. Assim o ciclo pode ter ido e voltado sem
     // perder o histórico do que já foi fechado.
-    var legRes = p.legAberta ? (preco - p.entrada) * p.lado * p.tamanho : 0;
+    // a perna que sobra: no modo parcial parte do lote já foi realizada
+    var restante = Math.max(0, p.tamanho - (p.parciaisTam || 0));
+    var legRes = p.legAberta ? (preco - p.entrada) * p.lado * restante : 0;
     var principal = (p.realizado || 0) + legRes;
     var hedgeRes = p.hedge ? (p.hedge.resultado || 0) : 0;
     var total = principal + hedgeRes + p.pnlTravas;
     ctx.ciclos.push({
       i: p.i, saida: i, lado: p.lado, entrada: p.entrada, precoSaida: preco, motivo: motivo,
       risco: p.risco, stop: p.stop, alvo: p.alvo, alvoNome: p.alvoNome, unidade: p.unidade, tamanho: p.tamanho,
-      reentradas: p.reentradas || 0,
+      reentradas: p.reentradas || 0, travaModo: CFG.travaModo,
       principal: principal, travas: p.pnlTravas, hedge: hedgeRes,
       total: total, r: total / (p.risco * p.tamanho), lista: p.travas.slice()
     });
@@ -617,9 +626,12 @@
     var t = q.tamanho || CFG.lote;
     var precoMedio = (q.entrada + q.precoSaida) / 2;
     var fill = function (preco, tam) { return 0.0004 * preco * tam + 0.01 * tam; };
-    var custo = 2 * (1 + (q.reentradas || 0)) * fill(precoMedio, t);
+    // parcial = 1 fill (é fechamento da principal); contrária = 2 (abre e fecha)
+    var parcialTam = 0;
+    (q.lista || []).forEach(function (tr) { if (tr.estado === 'parcial') parcialTam += (tr.tamanho || 0); });
+    var custo = (1 + (q.reentradas || 0)) * (fill(precoMedio, t) + fill(precoMedio, Math.max(0, t - parcialTam)));
     (q.lista || []).forEach(function (tr) {
-      custo += 2 * fill(tr.preco || precoMedio, tr.tamanho || t);
+      custo += (tr.estado === 'parcial' ? 1 : 2) * fill(tr.preco || precoMedio, tr.tamanho || t);
     });
     if (q.motivo === 'trava de proteção') custo += 2 * fill(precoMedio, t);
     return custo;
@@ -761,20 +773,38 @@
         if (p.usados[k]) return;
         var nivel = p.entrada + p.lado * niv * d2;
         if ((p.lado === 1 && v.high >= nivel) || (p.lado === -1 && v.low <= nivel)) {
-          p.travas.push({ nivel: niv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote,
-                          alvo: nivel - p.lado * CFG.alvoTrava * d2, corte: nivel + p.lado * CFG.corte * d2,
-                          aberta: i, estado: 'aberta', resultado: 0 });
           p.usados[k] = 1;
+          if (CFG.travaModo === 'parcial') {
+            // realiza parte da principal no nível: é uma venda (ou compra) de
+            // fechamento, um fill só, e não deixa posição contrária nem stop.
+            var restante = p.tamanho - (p.parciaisTam || 0);
+            var tamParc = Math.min(CFG.fator * CFG.lote, restante);
+            if (tamParc > 0.0000001) {
+              var resParc = (nivel - p.entrada) * p.lado * tamParc;
+              p.parciaisTam = (p.parciaisTam || 0) + tamParc;
+              p.pnlTravas += resParc;
+              p.travas.push({ nivel: niv, preco: nivel, lado: p.lado, tamanho: tamParc,
+                              aberta: i, saida: i, estado: 'parcial', resultado: resParc });
+            }
+            return;
+          }
+          p.travas.push({ nivel: niv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote,
+                          alvo: nivel - p.lado * CFG.alvoTrava * d2,
+                          // corte 0 = trava sem stop: null, e o teste de saída
+                          // ignora o corte. (Infinity não serve: no lado venda a
+                          // comparação "preço <= corte" vira sempre verdadeira.)
+                          corte: CFG.corte > 0 ? nivel + p.lado * CFG.corte * d2 : null,
+                          aberta: i, estado: 'aberta', resultado: 0 });
         }
       });
       p.travas.forEach(function (t) {
-        if (t.estado !== 'aberta') return;
+        if (t.estado !== 'aberta') return;   // 'parcial' já foi realizada no nível
         if (p.lado === 1) {
           if (v.low <= t.alvo) { t.resultado = (t.preco - t.alvo) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
-          else if (v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
+          else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
         } else {
           if (v.high >= t.alvo) { t.resultado = (t.alvo - t.preco) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
-          else if (v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
+          else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
         }
       });
     }
@@ -1146,6 +1176,7 @@
       '.rc-pill{display:inline-block;padding:1px 6px;border-radius:99px;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}',
       '.rc-pill.alvo{background:#eaf6ef;color:' + C.verde + '}', '.rc-pill.corte{background:#fdecec;color:' + C.vermelho + '}',
       '.rc-pill.aberta{background:#fff4e0;color:#8a6200}', '.rc-pill.encerrada{background:#f0f0f2;color:' + C.fraco + '}',
+      '.rc-pill.parcial{background:#eaf0fd;color:#2962ff}',
       '.rc-vivo-linha{font-size:10px;color:' + C.fraco + ';margin:0 0 8px;font-variant-numeric:tabular-nums}',
       '.rc-vivo-linha b{color:' + C.vermelho + ';letter-spacing:.5px}',
       '.rc-aviso{font-size:9.5px;color:' + C.fraco + ';line-height:1.45;margin-top:7px}'
