@@ -6,15 +6,33 @@
 //
 // Uso: node tools/book-pdf.mjs [saida.pdf]
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SAIDA = resolve(RAIZ, process.argv[2] || 'relatorios/vectra-livro-15m-BTC.pdf');
 
-// ── janela medida: a que reproduz o painel (90 ciclos, 43,3%, +138,27) ──
-const JANELA = Number(process.env.JANELA || 3600);
-const CFG = { ativo: 'BTCUSDT', tf: '15m', alvos: 'atr', filtro: 'livre', hedge: 'nada', sinal: 'ciclos', lote: 0.01 };
+// ── MESMA config da validação fora da amostra ──────────────────────────
+// O livro media filtro livre + stop normal + sinal de ciclos, um cenário que
+// a matriz OOS não elegeu. Agora usa o cenário eleito (base a favor, stop vira
+// trava, EMAs MTF) no mesmo período da tabela, desde o halving de 20/04/2024.
+// Tudo dá para trocar por env, inclusive a janela em velas.
+const HALVING = Date.UTC(2024, 3, 20) / 1000;
+const CFG = {
+  ativo: 'BTCUSDT', lote: 0.01,
+  tf: process.env.TF || '15m',
+  alvos: process.env.ALVOS || 'atr',
+  filtro: process.env.FILTRO || 'base',
+  hedge: process.env.HEDGE || 'auto',
+  sinal: process.env.SINAL || 'emasmtf',
+  rearmes: 4,
+  limiar: Number(process.env.LIMIAR || 0.6),
+  alvoTrava: Number(process.env.ALVO_TRAVA || 1.0),
+  corte: Number(process.env.CORTE || 0.5)
+};
+const DESDE = Number(process.env.DESDE || HALVING);
+const JANELA = Number(process.env.JANELA || 0);   // 0 = desde o halving
 
 /* ── DOM falso: o motor só precisa que os elementos existam ───────────── */
 function noFalso() {
@@ -51,15 +69,61 @@ const janelaFalsa = {
   setTimeout, setInterval, clearInterval, clearTimeout,
   fetch: (...a) => fetch(...a)
 };
+// o sinal EMAs MTF pede os tempos maiores por window.fetchCandles
+janelaFalsa.fetchCandles = async (sym, tf, alvo) => {
+  const l = await pagina(tf, DESDE);
+  return l.slice(Math.max(0, l.length - (alvo || 1500)));
+};
 
-/* ── velas: mesma ponte que o painel usa ──────────────────────────────── */
-async function velas(tf, alvo) {
-  const r = await fetch(`https://vectra-velas.onrender.com/pacote?sym=BTCUSDT&tf=${tf}&alvo=${alvo}`, { cache: 'no-store' });
-  if (!r.ok) throw new Error('ponte respondeu ' + r.status);
-  const d = await r.json();
-  return (d.velas || []).map(c => Array.isArray(c)
-    ? { time: Number(c[0]), open: +c[1], close: +c[2], high: +c[3], low: +c[4] }
-    : { time: Number(c.time), open: +c.open, close: +c.close, high: +c.high, low: +c.low });
+/* ── velas: a mesma série e o mesmo cache do tools/oos-matriz.mjs ─────── */
+const normaliza = lista => lista.map(c => Array.isArray(c)
+  ? { time: Math.floor(Number(c[0]) / 1000), open: +c[1], high: +c[2], low: +c[3], close: +c[4], volume: +c[5] }
+  : { time: Math.floor(Number(c.time) / 1000), open: +c.open, high: +c.high, low: +c.low, close: +c.close, volume: +(c.volume || 0) });
+
+async function paginaRede(tf, desde) {
+  const fontes = [
+    t => `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${tf}&limit=1000&startTime=${t * 1000}`,
+    t => `https://vectra-velas.onrender.com/binance?p=%2Ffapi%2Fv1%2Fklines&symbol=BTCUSDT&interval=${tf}&limit=1000&startTime=${t * 1000}`
+  ];
+  for (const url of fontes) {
+    try {
+      const teste = await fetch(url(desde), { cache: 'no-store' });
+      if (!teste.ok) continue;
+      const j = await teste.json();
+      const lista = Array.isArray(j) ? j : (j.velas || null);
+      if (!Array.isArray(lista) || !lista.length) continue;
+      let todas = normaliza(lista), guarda = 0;
+      while (todas.length && guarda++ < 300) {
+        const ultima = todas[todas.length - 1].time;
+        const r = await fetch(url(ultima + 1), { cache: 'no-store' });
+        if (!r.ok) break;
+        const d = await r.json();
+        const mais = normaliza(Array.isArray(d) ? d : (d.velas || []));
+        if (!mais.length || mais[mais.length - 1].time <= ultima) break;
+        todas = todas.concat(mais);
+      }
+      return todas;
+    } catch (e) { /* tenta a próxima fonte */ }
+  }
+  throw new Error('nenhuma fonte de velas respondeu');
+}
+
+const memoria = new Map();
+async function pagina(tf, desde) {
+  const chave = tf + '|' + desde;
+  if (memoria.has(chave)) return memoria.get(chave);
+  const arquivo = join(tmpdir(), `vectra-velas-${tf}-${desde}.json`);
+  let lista = null;
+  try {
+    const salvo = JSON.parse(await readFile(arquivo, 'utf8'));
+    if (Array.isArray(salvo) && salvo.length) lista = salvo;
+  } catch (e) { /* sem cache ainda */ }
+  if (!lista) {
+    lista = await paginaRede(tf, desde);
+    try { await mkdir(dirname(arquivo), { recursive: true }); await writeFile(arquivo, JSON.stringify(lista)); } catch (e) {}
+  }
+  memoria.set(chave, lista);
+  return lista;
 }
 
 /* ── motor ────────────────────────────────────────────────────────────── */
@@ -156,8 +220,8 @@ const dataHora = t => {
 };
 
 /* ── montagem do relatório ────────────────────────────────────────────── */
-const todas = await velas(CFG.tf, 4000);
-const v = todas.slice(Math.max(0, todas.length - JANELA));
+const todas = (await pagina(CFG.tf, DESDE)).filter(c => c.time >= DESDE);
+const v = JANELA ? todas.slice(Math.max(0, todas.length - JANELA)) : todas;
 const { R, ciclos, velas: serie } = await rodarMotor(v);
 custoCicloMotor = q => R.custoCiclo(q);
 
@@ -184,8 +248,9 @@ const W = L - M * 2;
 
 // cabeçalho
 pdf.texto(M, A - M - 6, 'VECTRA · LIVRO DO ROBÔ EM PAPEL', { size: 16, bold: true, cor: [0.78, 0.63, 0.0] });
-pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · trava alvo ${num(R.config.alvoTrava, 1)}R · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
-const dias = serie.length * 15 / 60 / 24;
+pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · trava alvo ${num(R.config.alvoTrava, 1)}R · trava corte ${num(R.config.corte, 1)}R · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal} (limiar ${num(R.config.limiar, 1)})`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
+const SEG = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const dias = serie.length * (SEG[CFG.tf] || 900) / 86400;
 pdf.texto(M, A - M - 40, `período ${dataHora(serie[0].time)} a ${dataHora(serie[serie.length - 1].time)} · ${serie.length} velas · ${num(dias, 1)} dias · fechamento ${num(serie[serie.length - 1].close)}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
 pdf.linha(M, A - M - 50, L - M, A - M - 50, 0.8, 0.8);
 
