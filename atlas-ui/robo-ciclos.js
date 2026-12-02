@@ -48,7 +48,13 @@
               rearmarTravas: 6, rearmeModo: 'mesmo',
               // protegeDepois: leva a trava ao zero a zero só depois de X R de
               // lucro (0 = nunca; o corte fica onde está).
-              protegeDepois: 0 };
+              protegeDepois: 0,
+              // FILTRO DE CLÍMAX: com o Effort Oscillator ligado (osc = dir × vol/volMa20 × range/atr14),
+              // só entra a operação quando o clímax |osc| >= 3 confirma o lado. Medido em
+              // tools/fx-indicadores.mjs: multClimax 3,0 separa os ciclos bons dos ruins.
+              climaxFiltro: true };
+
+  var effortCache = { velas: null, res: null };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -166,6 +172,52 @@
     var a = m.ma55[i], b = m.ma200[i];
     if (a == null || b == null) return true;
     return lado === 1 ? a >= b : a <= b;
+  }
+
+  // FILTRO DE CLÍMAX: o Effort Oscillator (osc = dir × volume/volMa20 × range/atr14)
+  // com multClimax 3,0 só permite a entrada quando o clímax confirma o lado. Não é
+  // gatilho: nunca cria lado, apenas rejeita entrada sem clímax no sentido da operação.
+  // Fallback local: o sim (tools/sim-halving.mjs) injeta o motor num Function sem o
+  // calcEffortOscillator do main.js, então o próprio robô calcula o oscilador.
+  function effortCalc(v) {
+    var n = v ? v.length : 0;
+    if (!n) return null;
+    var volume = [], close = [], open = [], high = [], low = [];
+    for (var k = 0; k < n; k++) { volume[k] = Number(v[k].volume || 0); close[k] = Number(v[k].close); open[k] = Number(v[k].open); high[k] = Number(v[k].high); low[k] = Number(v[k].low); }
+    var volMa = new Array(n), atr14 = new Array(n), osc = new Array(n);
+    var isClimax = new Array(n);
+    var volSum = 0;
+    for (var i = 0; i < n; i++) { volSum += volume[i]; if (i >= 20) volSum -= volume[i - 20]; volMa[i] = volSum / Math.min(i + 1, 20); }
+    var tr = new Array(n); tr[0] = high[0] - low[0];
+    for (var i2 = 1; i2 < n; i2++) tr[i2] = Math.max(high[i2] - low[i2], Math.abs(high[i2] - close[i2 - 1]), Math.abs(low[i2] - close[i2 - 1]));
+    var trSum = 0;
+    for (var j = 0; j < 14 && j < n; j++) trSum += tr[j];
+    var atrFill = trSum / Math.min(14, n);
+    for (var i3 = 0; i3 < Math.min(14, n); i3++) atr14[i3] = atrFill;
+    var rSum = trSum;
+    for (var i4 = 14; i4 < n; i4++) { if (i4 >= 14) rSum += tr[i4] - tr[i4 - 14]; atr14[i4] = rSum / 14; }
+    for (var i5 = 0; i5 < n; i5++) {
+      var eff = volMa[i5] > 0 ? (volume[i5] / volMa[i5]) : 1;
+      var rng = high[i5] - low[i5];
+      var res = atr14[i5] > 0 ? (rng / atr14[i5]) : 1;
+      var dir = close[i5] >= open[i5] ? 1 : -1;
+      var val = dir * eff * res;
+      osc[i5] = val;
+      isClimax[i5] = Math.abs(val) >= 3 ? 1 : 0;
+    }
+    return { osc: osc, isClimax: isClimax };
+  }
+  function passaFiltroClimax(i, lado) {
+    if (!CFG.climaxFiltro) return true;
+    if (!effortCache || effortCache.velas !== S.velas) {
+      effortCache = { velas: S.velas, res: (typeof window !== 'undefined' && typeof window.calcEffortOscillator === 'function') ? window.calcEffortOscillator(S.velas) : effortCalc(S.velas) };
+    }
+    var res = effortCache.res;
+    if (!res || !res.isClimax || !res.isClimax.length) return false;
+    if (res.isClimax[i] !== 1) return false;
+    var o = res.osc ? res.osc[i] : 0;
+    var clima = o > 0 ? 1 : (o < 0 ? -1 : 0);
+    return clima === lado;
   }
 
   // ALVO PELO FIBO: mesma régua do painel (perna pelo cruzamento EMA 8x16,
@@ -763,7 +815,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao

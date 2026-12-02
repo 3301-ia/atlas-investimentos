@@ -15,8 +15,9 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75,
-              sinal: 'ema', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0, alvoTrava: 0.75,
+              sinal: 'ema', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3],
+              travaModo: 'contraria', rearmarTravas: 6, rearmeModo: 'mesmo', protegeDepois: 0 };
   var S = { velas: [], ind: null, dir: null, ctx: null, vivo: false, timer: null, chart: null, serie: null, linhas: [] };
   var el = {};
   var C = { tinta: '#1c1c1e', fraco: '#8a8f98', linha: '#e4e4e6', vermelho: '#c8102e', verde: '#1f7a4d', ouro: '#c8a000' };
@@ -85,7 +86,20 @@
   function abrir(ctx, i, lado) {
     var d = CFG.stop * S.ind.atr[i], ent = S.velas[i].close;
     ctx.pos = { lado: lado, i: i, entrada: ent, risco: d, tamanho: CFG.lote,
-                stop: ent - lado * d, alvo: ent + lado * CFG.alvo * d, travas: [], usados: {}, pnlT: 0 };
+                stop: ent - lado * d, alvo: ent + lado * CFG.alvo * d, travas: [], usados: {}, pnlT: 0,
+                pendentes: [], rearmesTrava: 0 };
+  }
+  // REARME: a perna que anulou no zero volta ao livro. 'mesmo' espera o preco
+  // voltar ao nivel; 'degrau' coloca um degrau (1/3 de R) a frente do nivel que
+  // anulou; 'atual' um degrau a frente do preco do momento da anulacao.
+  function rearmarTrava(p, t, d, preco) {
+    if (!CFG.rearmarTravas) return;
+    if ((p.rearmesTrava || 0) >= CFG.rearmarTravas) return;
+    p.rearmesTrava = (p.rearmesTrava || 0) + 1;
+    var passoR = (CFG.niveis[1] || 1 / 3) * d;
+    if (CFG.rearmeModo === 'degrau') p.pendentes.push({ preco: t.preco + p.lado * passoR, espera: false, usado: false });
+    else if (CFG.rearmeModo === 'atual') p.pendentes.push({ preco: preco + p.lado * passoR, espera: false, usado: false });
+    else p.pendentes.push({ preco: t.preco, espera: true, usado: false });
   }
   function fechar(ctx, i, preco, motivo) {
     var p = ctx.pos;
@@ -124,15 +138,41 @@
           p.usados[k] = 1;
         }
       });
+      // REARME: pernas que anularam no zero voltam ao livro (mesmo / degrau / atual).
+      if (p.pendentes && p.pendentes.length) {
+        p.pendentes.forEach(function (q) {
+          if (q.usado) return;
+          if (q.espera) {
+            if (p.lado === 1 ? v.close > q.preco : v.close < q.preco) return;
+            q.espera = false;
+          }
+          if ((p.lado === 1 && v.high >= q.preco) || (p.lado === -1 && v.low <= q.preco)) {
+            q.usado = true;
+            var nrv = (q.preco - p.entrada) * p.lado / d;
+            p.travas.push({ nivel: nrv, preco: q.preco, lado: -p.lado, tamanho: CFG.fator * CFG.lote, aberta: i,
+                            alvo: q.preco - p.lado * CFG.alvoTrava * d,
+                            corte: CFG.corte == null ? null : q.preco + p.lado * CFG.corte * d, estado: 'aberta', resultado: 0 });
+          }
+        });
+        p.pendentes = p.pendentes.filter(function (q) { return !q.usado; });
+      }
       p.travas.forEach(function (t) {
         if (t.estado !== 'aberta' || t.aberta >= i) return;   // não sai na vela em que nasceu
+        var anulou = false;
         if (p.lado === 1) {
           if (v.low <= t.alvo) { t.resultado = (t.preco - t.alvo) * t.tamanho; t.estado = 'alvo'; p.pnlT += t.resultado; }
-          else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; p.pnlT += t.resultado; }
+          else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; p.pnlT += t.resultado; anulou = true; }
         } else {
           if (v.high >= t.alvo) { t.resultado = (t.alvo - t.preco) * t.tamanho; t.estado = 'alvo'; p.pnlT += t.resultado; }
-          else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; p.pnlT += t.resultado; }
+          else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; p.pnlT += t.resultado; anulou = true; }
         }
+        // STOP MÓVEL: depois de X R de lucro a perna vai ao zero a zero (breakeven).
+        if (!anulou && CFG.protegeDepois > 0 && t.corte != null && t.corte !== t.preco) {
+          var gatilho = t.preco - p.lado * CFG.protegeDepois * d;
+          if ((p.lado === 1 && v.low <= gatilho) || (p.lado === -1 && v.high >= gatilho)) t.corte = t.preco;
+        }
+        // anulou no zero: a perna volta ao livro
+        if (anulou) rearmarTrava(p, t, d, v.close);
       });
     }
     return true;
@@ -385,6 +425,10 @@
       ' <label class="rv-campo"><span>tempo</span><select class="rv-sel" id="rv-tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></label>',
       ' <label class="rv-campo"><span>lote</span><select class="rv-sel" id="rv-lote"><option value="0.01">0,01</option><option value="0.03">0,03</option><option value="0.06">0,06</option></select></label>',
       ' <label class="rv-campo"><span>sinal</span><select class="rv-sel" id="rv-sinal"><option value="ema">EMA 8×16 + RSI</option><option value="supertrend">SuperTrend ATR 14×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option></select></label>',
+      ' <label class="rv-campo"><span>stop movil</span><select class="rv-sel" id="rv-protege"><option value="0">desligado</option><option value="0.5">breakeven apos 0,5R</option><option value="1">breakeven apos 1R</option><option value="2">breakeven apos 2R</option></select></label>',
+      ' <label class="rv-campo"><span>rearq.</span><select class="rv-sel" id="rv-rearme"><option value="0">nunca</option><option value="6">ate 6 pernas</option></select></label>',
+      ' <label class="rv-campo"><span>modo</span><select class="rv-sel" id="rv-rearmemodo"><option value="">desligado</option><option value="mesmo">mesmo nivel</option><option value="degrau">degrau 1/3R</option><option value="atual">atual + degrau</option></select></label>',
+      ' <label class="rv-campo"><span>alvo trava</span><select class="rv-sel" id="rv-alvotrava"><option value="0.5">0,5R</option><option value="0.75" selected>0,75R</option><option value="1">1R</option></select></label>',
       ' <button type="button" class="rv-btn" id="rv-vivo">● acompanhar ao vivo</button>',
       ' <button type="button" class="rv-btn" id="rv-ir">ver o teste ›</button>',
       '</div>',
@@ -414,6 +458,18 @@
     el.ativo.addEventListener('change', function () { CFG.ativo = el.ativo.value; if (S.vivo) rodar(); });
     el.tf.addEventListener('change', function () { CFG.tf = el.tf.value; if (S.vivo) rodar(); });
     el.lote.addEventListener('change', function () { CFG.lote = Number(el.lote.value); if (S.vivo) rodar(); });
+    el.protege = card.querySelector('#rv-protege');
+    el.protege.value = String(CFG.protegeDepois);
+    el.protege.addEventListener('change', function () { CFG.protegeDepois = Number(el.protege.value); if (S.vivo) rodar(); });
+    el.rearme = card.querySelector('#rv-rearme');
+    el.rearme.value = String(CFG.rearmarTravas);
+    el.rearme.addEventListener('change', function () { CFG.rearmarTravas = Number(el.rearme.value); });
+    el.rearmemodo = card.querySelector('#rv-rearmemodo');
+    el.rearmemodo.value = CFG.rearmeModo || '';
+    el.rearmemodo.addEventListener('change', function () { CFG.rearmeModo = el.rearmemodo.value; if (S.vivo) rodar(); });
+    el.alvotrava = card.querySelector('#rv-alvotrava');
+    el.alvotrava.value = String(CFG.alvoTrava);
+    el.alvotrava.addEventListener('change', function () { CFG.alvoTrava = Number(el.alvotrava.value); if (S.vivo) rodar(); });
   }
 
   function iniciar() { if (!document.getElementById('robo-vivo-card')) montar(); }
