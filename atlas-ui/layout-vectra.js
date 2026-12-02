@@ -21,7 +21,12 @@
   ];
   var PRIMARIOS = ['inicio', 'codigo', 'vigia', 'estudos', 'imperial', 'consenso', 'rsi matrix', 'analise', 'alertas'];
 
+  // Cartões que não cabem na coluna de 352px: em vez de espremer na gaveta,
+  // eles abrem numa mesa de tela cheia (histórico e livro legíveis).
+  var LARGOS = ['robo-ciclos-card', 'robo-vivo-card'];
+
   var dock, corpo, abas, idadeEl, abaAtiva = 'mercado';
+  var mesa, corpoMesa, mesaCard = null;
   var adotados = {};      // id do cartão -> elemento
   var painelMercado = null;
 
@@ -97,7 +102,96 @@
     try { localStorage.setItem('vxDockRecolhido', '0'); } catch (e) {}
   }
 
+  // atalho fixo: com a coluna do estado recolhida as abas do dock medem 0px,
+  // então o robô ficava inalcançável. Este botão abre a mesa direto.
+  function criarAtalhoMesa() {
+    if (document.getElementById('vx-mesa-abrir')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'vx-mesa-abrir';
+    // o cockpit (atlas-cockpit.js) adota todo flutuante solto no body e o
+    // espreme na coluna; a classe vx-overlay é a lista de exceção dele e diz
+    // que este atalho é de tela cheia, não um painel para empilhar
+    b.className = 'vx-overlay';
+    b.textContent = '🤖 Robô em papel';
+    b.title = 'abrir o robô em tela cheia (histórico e livro)';
+    b.addEventListener('click', function () { abrirMesa('robo-ciclos-card'); });
+    document.body.appendChild(b);
+  }
+
+  function montarMesa() {
+    criarAtalhoMesa();
+    if (document.getElementById('vx-mesa')) {
+      mesa = document.getElementById('vx-mesa');
+      corpoMesa = mesa.querySelector('#vx-mesa-corpo');
+      return;
+    }
+    mesa = document.createElement('section');
+    mesa.id = 'vx-mesa';
+    mesa.hidden = true;
+    mesa.innerHTML =
+      '<div class="vx-mesa-topo">' +
+        '<span class="vx-mesa-titulo">Robô em papel</span>' +
+        '<div class="vx-mesa-abas" role="tablist">' +
+          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-ciclos-card">🤖 Ciclos</button>' +
+          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-vivo-card">● Ao vivo</button>' +
+        '</div>' +
+        '<button type="button" class="vx-mesa-voltar" id="vx-mesa-voltar">‹ voltar ao gráfico</button>' +
+      '</div>' +
+      '<div class="vx-mesa-corpo" id="vx-mesa-corpo"></div>';
+    document.body.appendChild(mesa);
+    corpoMesa = mesa.querySelector('#vx-mesa-corpo');
+    mesa.querySelector('.vx-mesa-abas').addEventListener('click', function (ev) {
+      var b = ev.target.closest ? ev.target.closest('.vx-mesa-aba') : null;
+      if (!b) return;
+      abrirMesa(b.getAttribute('data-aba'));
+    });
+    mesa.querySelector('#vx-mesa-voltar').addEventListener('click', fecharMesa);
+  }
+
+  // leva o cartão do robô para a mesa (sai da coluna estreita do estado)
+  function abrirMesa(id) {
+    if (LARGOS.indexOf(id) < 0) return;
+    montarMesa();
+    var el = adotados[id] || document.getElementById(id);
+    if (!el) return;                       // o módulo ainda vai montar o cartão
+    // idempotência: adotar() roda a cada mutação do DOM (o robô pinta muito),
+    // e reanexar o cartão a cada uma forçava layout sem parar
+    if (mesaCard === id && !mesa.hidden && el.parentElement === corpoMesa) return;
+    abaAtiva = id;
+    mesaCard = id;
+    adotados[id] = el;
+    // só o cartão da aba atual fica visível: os outros voltam para o dock
+    Object.keys(adotados).forEach(function (k) { if (k !== id) adotados[k].hidden = true; });
+    mesa.hidden = false;
+    document.body.classList.add('vx-mesa-travada');
+    el.hidden = false;
+    el.style.display = 'block';
+    corpoMesa.appendChild(el);
+    [].forEach.call(mesa.querySelectorAll('.vx-mesa-aba'), function (b) {
+      b.setAttribute('aria-selected', b.getAttribute('data-aba') === id ? 'true' : 'false');
+    });
+    // o gráfico nasceu estreito: depois de ganhar a tela, remede e redesenha
+    setTimeout(function () {
+      try { if (window.AtlasRoboCiclos && AtlasRoboCiclos.ajustar) AtlasRoboCiclos.ajustar(); } catch (e) {}
+      try { if (window.AtlasRoboCiclos && AtlasRoboCiclos.desenhar) AtlasRoboCiclos.desenhar(); } catch (e) {}
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    }, 90);
+  }
+
+  function fecharMesa() {
+    if (!mesa || mesa.hidden) return;
+    var el = mesaCard ? adotados[mesaCard] : null;
+    if (el) { el.hidden = true; if (corpo) corpo.appendChild(el); }
+    mesaCard = null;
+    mesa.hidden = true;
+    document.body.classList.remove('vx-mesa-travada');
+    selecionar('mercado');
+  }
+
   function selecionar(chave) {
+    // Ciclos e Ao vivo não entram na gaveta: abrem a mesa de tela cheia
+    if (LARGOS.indexOf(chave) >= 0) { abrirMesa(chave); return; }
     abaAtiva = chave;
     // cartão hospedado na mesa recolhida ficaria com largura zero: abre a mesa
     if (chave !== 'mercado') abrirDock();
@@ -319,6 +413,12 @@
     adotar();
     // os módulos reescrevem o display do cartão deles; reafirma quem manda
     Object.keys(adotados).forEach(function (id) { adotados[id].hidden = id !== abaAtiva; });
+    // na mesa o cartão manda: nada de o próprio módulo se esconder
+    if (mesaCard && mesa && !mesa.hidden && adotados[mesaCard]) {
+      var mc = adotados[mesaCard];
+      if (mc.hidden) mc.hidden = false;
+      if (!mc.style.display || mc.style.display === 'none') mc.style.display = 'block';
+    }
     pintarMercado();
   }
 
@@ -370,6 +470,7 @@
     document.body.classList.add('vx');
     vigiarSplash();
     montarDock();
+    montarMesa();
     adotar();
     delegarLateral();
     agruparLateral();

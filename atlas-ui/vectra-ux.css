@@ -386,3 +386,70 @@ body.vx .side-nav-top, body.vx .side-nav-bottom { max-width: 100%; overflow: hid
 body.vx #nav-mais { position: relative; z-index: 88; margin-bottom: 64px; }
 body.vx #nav-mais-lista { position: relative; z-index: 88; background: var(--vx-navy-800); }
 @media (max-width: 820px) { body.vx #nav-mais { font-size: 10px; padding: 0 4px; } }
+
+/* ── mesa do robô: tela cheia, fora da coluna de 352px ─────────────────
+   O robô em papel precisa de largura para o histórico e o livro; a gaveta
+   do estado é estreita por projeto. A mesa cobre a janela, tem abas próprias
+   (Ciclos / Ao vivo) e devolve o cartão para o dock ao fechar.            */
+#vx-mesa {
+  position: fixed; inset: 0; z-index: 96;
+  display: flex; flex-direction: column;
+  background: var(--vx-bg0);
+}
+#vx-mesa[hidden] { display: none !important; }
+#vx-mesa .vx-mesa-topo {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 48px; padding: 4px 12px;
+  background: var(--vx-bg1); border-bottom: 1px solid var(--vx-linha);
+}
+#vx-mesa .vx-mesa-titulo {
+  font: 600 11.5px/1 'Inter', system-ui, sans-serif;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--vx-ouro);
+  white-space: nowrap;
+}
+#vx-mesa .vx-mesa-abas { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+#vx-mesa .vx-mesa-abas::-webkit-scrollbar { height: 0; }
+#vx-mesa .vx-mesa-voltar {
+  margin-left: auto; flex: 0 0 auto;
+  min-height: 36px; padding: 0 14px; border-radius: 9px;
+  background: rgba(19, 39, 58, .6); border: 1px solid var(--vx-linha);
+  color: var(--vx-texto); font: 500 11px/1 'Inter', sans-serif; cursor: pointer;
+}
+#vx-mesa .vx-mesa-voltar:hover { border-color: var(--vx-ouro); color: var(--vx-ouro); }
+#vx-mesa .vx-mesa-corpo {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  padding: 12px; overscroll-behavior: contain;
+}
+#vx-mesa .vx-mesa-corpo > * {
+  width: 100% !important; max-width: 1560px !important;
+  margin: 0 auto !important; min-width: 0 !important;
+}
+#vx-mesa .vx-hospedado[hidden] { display: none !important; }
+/* aproveita a largura: gráfico alto e livro com folga */
+#vx-mesa .rc-graf { height: min(54vh, 520px); }
+#vx-mesa .rv-graf { height: min(48vh, 460px); }
+#vx-mesa .rc-grid,
+#vx-mesa .rv-grid { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+#vx-mesa .rc-livro, #vx-mesa .rv-livro { font-size: 11.5px; }
+#vx-mesa .rc-livro td, #vx-mesa .rv-livro td { padding: 5px 4px; }
+body.vx-mesa-travada { overflow: hidden; }
+/* atalho fixo do robô: a coluna do estado pode estar recolhida */
+#vx-mesa-abrir {
+  position: fixed; right: 12px; bottom: 12px; z-index: 88;
+  min-height: 40px; padding: 0 14px; border-radius: 999px;
+  background: rgba(16, 26, 40, .94); border: 1px solid var(--vx-ouro);
+  color: var(--vx-ouro); font: 600 11.5px/1 'Inter', system-ui, sans-serif;
+  letter-spacing: .04em; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+#vx-mesa-abrir:hover { background: var(--vx-ouro); color: #101a28; }
+body.vx-mesa-travada #vx-mesa-abrir { display: none !important; }
+@media (max-width: 820px) {
+  #vx-mesa .rc-grid, #vx-mesa .rv-grid { grid-template-columns: minmax(0, 1fr); }
+  #vx-mesa .rc-graf { height: 240px; }
+  #vx-mesa .rv-graf { height: 220px; }
+  #vx-mesa .vx-mesa-titulo { display: none; }
+  #vx-mesa .vx-mesa-corpo { padding: 8px; }
+  /* acima do trilho inferior + gaveta recolhida */
+  #vx-mesa-abrir { bottom: 106px; right: 10px; min-height: 36px; font-size: 11px; }
+}
