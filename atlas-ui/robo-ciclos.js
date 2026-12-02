@@ -37,7 +37,15 @@
               // 'contraria' = cada trava é uma posição de lado oposto (relatório de
               // 20/11). 'parcial' = a trava encerra parte da principal no nível, sem
               // posição contrária e sem stop/alvo próprio (o mecanismo que o dono descreve).
-              travaModo: 'contraria', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
+              travaModo: 'contraria', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3],
+              // REARME: quantas pernas da escada podem voltar por ciclo e de que
+              // modo. O livro é relido: quando uma perna anula no zero a zero,
+              // outra é recolocada. Medido desde o halving com corte 0 (0,60 de
+              // fator, alvo 0,75R): 'mesmo' ganha dos três modos e de não rearmar
+              // em todos os tempos — 15m +301,47 contra +195,51; 1h +2.202,80
+              // contra +1.848,51; 4h +1.569,91 contra +1.472,83. O limite 6 já
+              // entrega o ganho (3 = +289,63 e 12 = +302,54 no 15m).
+              rearmarTravas: 6, rearmeModo: 'mesmo' };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -423,9 +431,51 @@
       // sempre foi); nos modos de base ela é a distância até o alvo, então a
       // escada sobe em direção às médias (1/3, 2/3, 3/3 do alvo).
       unidade: CFG.alvos === 'atr' ? risco : alvo.dist, travas: [], usados: {}, pnlTravas: 0,
+      // pernas recolocadas depois de anular no zero (REARME) e quantas já foram
+      pendentes: [], rearmesTrava: 0,
       // livro-caixa do ciclo: pernas já encerradas + a perna que está aberta
       legAberta: true, realizado: 0, reentradas: 0
     };
+  }
+
+  // Cria uma perna da escada no preço do nível. 'parcial' realiza parte da
+  // principal (1 fill); a contrária abre posição de lado oposto com alvo e
+  // corte próprios (2 fills).
+  function abrirTrava(p, nivel, niv, d2, i) {
+    if (CFG.travaModo === 'nenhuma') return false;
+    if (CFG.travaModo === 'parcial') {
+      var restante = p.tamanho - (p.parciaisTam || 0);
+      var tamParc = Math.min(CFG.fator * CFG.lote, restante);
+      if (!(tamParc > 0.0000001)) return false;
+      var resParc = (nivel - p.entrada) * p.lado * tamParc;
+      p.parciaisTam = (p.parciaisTam || 0) + tamParc;
+      p.pnlTravas += resParc;
+      p.travas.push({ nivel: niv, preco: nivel, lado: p.lado, tamanho: tamParc,
+                      aberta: i, saida: i, estado: 'parcial', resultado: resParc });
+      return true;
+    }
+    p.travas.push({ nivel: niv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote,
+                    alvo: nivel - p.lado * CFG.alvoTrava * d2,
+                    // null = trava sem stop e o teste de saída ignora o corte.
+                    // (Infinity não serve: no lado venda a comparação "preço <=
+                    // corte" vira sempre verdadeira.)
+                    corte: CFG.corte == null ? null : nivel + p.lado * CFG.corte * d2,
+                    aberta: i, estado: 'aberta', resultado: 0 });
+    return true;
+  }
+
+  // REARME: a perna que anulou no zero volta para o livro. 'mesmo' espera o
+  // preço voltar ao nível; 'degrau' põe um degrau (1/3 de R) à frente do nível
+  // que anulou; 'atual' põe um degrau à frente do preço do momento da anulação.
+  // (nome com "Trava" porque passo() tem uma variável local chamada rearmar)
+  function rearmarTrava(p, t, d2, preco) {
+    if (!CFG.rearmarTravas) return;
+    if ((p.rearmesTrava || 0) >= CFG.rearmarTravas) return;
+    p.rearmesTrava = (p.rearmesTrava || 0) + 1;
+    var passo = (CFG.niveis[1] || 1 / 3) * d2;
+    if (CFG.rearmeModo === 'degrau') p.pendentes.push({ preco: t.preco + p.lado * passo, espera: false, usado: false });
+    else if (CFG.rearmeModo === 'atual') p.pendentes.push({ preco: preco + p.lado * passo, espera: false, usado: false });
+    else p.pendentes.push({ preco: t.preco, espera: true, usado: false });
   }
 
   function fechar(ctx, i, preco, motivo) {
@@ -777,42 +827,40 @@
         var nivel = p.entrada + p.lado * niv * d2;
         if ((p.lado === 1 && v.high >= nivel) || (p.lado === -1 && v.low <= nivel)) {
           p.usados[k] = 1;
-          if (CFG.travaModo === 'nenhuma') return;   // sem escada: só stop e alvo
-          if (CFG.travaModo === 'parcial') {
-            // realiza parte da principal no nível: é uma venda (ou compra) de
-            // fechamento, um fill só, e não deixa posição contrária nem stop.
-            var restante = p.tamanho - (p.parciaisTam || 0);
-            var tamParc = Math.min(CFG.fator * CFG.lote, restante);
-            if (tamParc > 0.0000001) {
-              var resParc = (nivel - p.entrada) * p.lado * tamParc;
-              p.parciaisTam = (p.parciaisTam || 0) + tamParc;
-              p.pnlTravas += resParc;
-              p.travas.push({ nivel: niv, preco: nivel, lado: p.lado, tamanho: tamParc,
-                              aberta: i, saida: i, estado: 'parcial', resultado: resParc });
-            }
-            return;
-          }
-          p.travas.push({ nivel: niv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote,
-                          alvo: nivel - p.lado * CFG.alvoTrava * d2,
-                          // null = trava sem stop e o teste de saída ignora o
-                          // corte. (Infinity não serve: no lado venda a
-                          // comparação "preço <= corte" vira sempre verdadeira.)
-                          corte: CFG.corte == null ? null : nivel + p.lado * CFG.corte * d2,
-                          aberta: i, estado: 'aberta', resultado: 0 });
+          abrirTrava(p, nivel, niv, d2, i);
         }
       });
+      // níveis recolocados: o livro é relido depois de uma perna anular.
+      if (p.pendentes && p.pendentes.length) {
+        p.pendentes.forEach(function (q) {
+          if (q.usado) return;
+          if (q.espera) {
+            // 'mesmo' só rearma quando o preço volta para o lado da principal
+            if (p.lado === 1 ? v.close > q.preco : v.close < q.preco) return;
+            q.espera = false;
+          }
+          if ((p.lado === 1 && v.high >= q.preco) || (p.lado === -1 && v.low <= q.preco)) {
+            q.usado = true;
+            abrirTrava(p, q.preco, (q.preco - p.entrada) * p.lado / d2, d2, i);
+          }
+        });
+        p.pendentes = p.pendentes.filter(function (q) { return !q.usado; });
+      }
       p.travas.forEach(function (t) {
         // 'parcial' já foi realizada no nível. A trava também não sai na vela
         // em que nasceu: com corte no próprio preço (zero a zero) o pavio que
         // criou o nível fecharia a perna no mesmo instante.
         if (t.estado !== 'aberta' || t.aberta >= i) return;
+        var anulou = false;
         if (p.lado === 1) {
           if (v.low <= t.alvo) { t.resultado = (t.preco - t.alvo) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
-          else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
+          else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; anulou = true; }
         } else {
           if (v.high >= t.alvo) { t.resultado = (t.alvo - t.preco) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
-          else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }
+          else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; anulou = true; }
         }
+        // anulou no zero: a perna volta para o livro, conforme CFG.rearmeModo
+        if (anulou) rearmarTrava(p, t, d2, v.close);
       });
     }
     if (!mudo) pintarTeste();

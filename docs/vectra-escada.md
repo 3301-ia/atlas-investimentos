@@ -58,6 +58,26 @@ O zero a zero ganha nos três tempos e também em 2026 (+180,00 / +751,86 /
 próprio preço, o pavio que criou o nível fechava a perna no mesmo instante e
 esse atalho inflava o resultado de qualquer escada.
 
+## Rearme da escada
+
+Quando uma perna anula no zero, o motor relê o livro e recoloca a perna
+(`CFG.rearmarTravas`, `CFG.rearmeModo`). Três modos, medidos desde o halving
+com corte 0, fator 0,60 e alvo da trava 0,75R:
+
+| tempo | sem rearme | `mesmo` | `degrau` | `atual` |
+|---|---|---|---|---|
+| 15m | +195,51 | **+301,47** | +184,28 | +173,27 |
+| 1h | +1.848,51 | **+2.202,80** | +1.884,44 | +1.809,40 |
+| 4h | +1.472,83 | **+1.569,91** | +1.508,79 | +1.544,81 |
+
+- `mesmo` — a perna volta no mesmo preço quando o preço retorna ao nível;
+- `degrau` — a perna volta um degrau (1/3 de R) à frente do nível que anulou;
+- `atual` — a perna volta um degrau à frente do preço do momento da anulação.
+
+`mesmo` é o padrão (limite de 6 rearmes por ciclo): ganha em todos os tempos e
+em todos os anos (no 1h: +452,26 / +906,70 / +843,84). O espelho ao vivo
+(`robo-vivo.js`) ainda não rearma.
+
 ## Números
 
 ```bash

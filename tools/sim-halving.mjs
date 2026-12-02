@@ -32,6 +32,10 @@ const ALVO_R = Number(process.env.ALVO || 2);
 // 3x o principal em posições contrárias; 0,2 dá exatamente 1x — o livro
 // equilibrado do exemplo do dono (0,02 comprado contra 0,02 vendido).
 const FATOR = process.env.FATOR ? Number(process.env.FATOR) : null;
+// REARME: quantas pernas da escada podem voltar por ciclo e de que modo
+// (mesmo | degrau | atual). Sem a variável, o nível vale uma vez.
+const REARME = process.env.REARME ? Number(process.env.REARME) : null;
+const REARME_MODO = process.env.REARME_MODO || null;
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -106,7 +110,9 @@ async function paginaRede(tf, desde) {
 
 /* ── motor ────────────────────────────────────────────────────────────── */
 const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
-  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA, alvo: ALVO_R };
+  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA, alvo: ALVO_R,
+  };
+// sem REARME no ambiente vale o padrão do motor
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();
@@ -122,6 +128,8 @@ const R = win.RoboCiclos;
 await new Promise(r => setTimeout(r, 150));
 Object.assign(R.config, CFG);
 if (FATOR != null) R.config.fator = FATOR;
+if (REARME != null) R.config.rearmarTravas = REARME;
+if (REARME_MODO) R.config.rearmeModo = REARME_MODO;
 
 const todas = await pagina(TF, HALVING);
 const velas = todas.filter(c => c.time >= HALVING);
