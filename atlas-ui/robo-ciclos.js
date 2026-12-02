@@ -57,6 +57,9 @@
               // e fecham a posicao no extremo da vela. Nao cria lado: so responde a uma
               // reversao confirmada. 'neon' | 'cvd' | 'neon+cvd' | 'off'.
               climaxFiltro: true,
+              // CAMADA 2: filtro de qualidade (confluência real). Bloqueia entrada quando
+              // DI/ADX/CVD/Confluência contradizem o lado. Medido no relatório.
+              confluenciaFiltro: true,
               reversao: 'neon+cvd' };
 
   var effortCache = { velas: null, res: null };
@@ -118,11 +121,24 @@
       else if (e8[i - 1] >= e16[i - 1] && e8[i] < e16[i]) cruzes.push({ i: i, dir: 'baixa' });
     }
     var fora = adxCalc(v, 14);
+    // CVD institucional: fluxo agressor acumulado (taker*2 - volume). A inclinação
+    // de 60 velas dá o lado do fluxo — medido no relatório como um dos melhores
+    // indicadores isolados (+211,63 líquido, 96,2% acerto).
+    var cvd = new Array(v.length).fill(0);
+    var acc = 0;
+    for (var ci = 0; ci < v.length; ci++) {
+      var vol = +(v[ci].volume || v[ci][5] || 0), tak = +(v[ci].taker || v[ci][9] || 0);
+      var delta = (vol && tak) ? (tak * 2 - vol) : 0;
+      acc += delta;
+      cvd[ci] = acc;
+    }
     return {
       e8: e8, e16: e16, rsi: rsiCalc(cl, 14), atr: atrCalc(v, 14), cruzes: cruzes,
       // ADX com DI+/DI- (força e lado do movimento) e estrutura de topos/fundos
       adx: fora.adx, dmais: fora.dmais, dmenos: fora.dmenos,
       estrutura: estruturaCalc(v, 20),
+      // CVD institucional (inclinação de 60 velas) — lado do fluxo
+      cvd: cvd,
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -223,6 +239,35 @@
     var o = res.osc ? res.osc[i] : 0;
     var clima = o > 0 ? 1 : (o < 0 ? -1 : 0);
     return clima === lado;
+  }
+  // CAMADA 2 — filtro de qualidade (confluência real, não o indicador Confluência).
+  // Bloqueia a entrada quando os indicadores de alta performance contradizem o lado.
+  // Medidos no relatório: DI+ / DI- (98% retenção), ADX (1,77/ciclo), CVD 60v
+  // (96,2% acerto), Confluência 9 votos (95% retenção).
+  function passaFiltroConfluencia(i, lado) {
+    if (!CFG.confluenciaFiltro) return true;
+    var m = S.ind;
+    if (!m) return true;
+    // DI+/DI-: o lado do movimento precisa concordar
+    if (m.dmais && m.dmenos && m.dmais[i] != null && m.dmenos[i] != null) {
+      var diLado = m.dmais[i] > m.dmenos[i] ? 1 : (m.dmais[i] < m.dmenos[i] ? -1 : 0);
+      if (diLado !== 0 && diLado !== lado) return false;
+    }
+    // ADX: precisa ter tendência (>= 20)
+    if (m.adx && m.adx[i] != null && m.adx[i] < 20) return false;
+    // CVD 60v: o fluxo precisa concordar com o lado
+    if (m.cvd && i >= 60 && m.cvd[i] != null && m.cvd[i - 60] != null) {
+      var cvdLado = m.cvd[i] > m.cvd[i - 60] ? 1 : (m.cvd[i] < m.cvd[i - 60] ? -1 : 0);
+      if (cvdLado !== 0 && cvdLado !== lado) return false;
+    }
+    // Confluência 9 votos (se window.confluenciaDir disponível): score >= 3
+    if (typeof window !== 'undefined' && typeof window.confluenciaDir === 'function') {
+      try {
+        var dir = window.confluenciaDir(S.velas, { nivel: 3 }, null);
+        if (dir && dir[i] != null && dir[i] !== 0 && dir[i] !== lado) return false;
+      } catch (e) { /* ignora */ }
+    }
+    return true;
   }
 
   // SAÍDA POR REVERSÃO: Neon Rainbow (KAMA 100 x DEMA 21) e divergência do
@@ -911,7 +956,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao
