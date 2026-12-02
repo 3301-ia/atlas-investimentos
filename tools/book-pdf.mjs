@@ -184,7 +184,7 @@ const W = L - M * 2;
 
 // cabeçalho
 pdf.texto(M, A - M - 6, 'VECTRA · LIVRO DO ROBÔ EM PAPEL', { size: 16, bold: true, cor: [0.78, 0.63, 0.0] });
-pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
+pdf.texto(M, A - M - 26, `${CFG.ativo.replace('USDT', '/USDT')} · ${CFG.tf} · alvo ${CFG.alvos.toUpperCase()} · trava alvo ${num(R.config.alvoTrava, 1)}R · filtro ${CFG.filtro === 'base' ? 'base a favor' : 'livre'} · proteção ${CFG.hedge === 'auto' ? 'stop vira trava' : 'stop normal'} · sinal ${CFG.sinal}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
 const dias = serie.length * 15 / 60 / 24;
 pdf.texto(M, A - M - 40, `período ${dataHora(serie[0].time)} a ${dataHora(serie[serie.length - 1].time)} · ${serie.length} velas · ${num(dias, 1)} dias · fechamento ${num(serie[serie.length - 1].close)}`, { size: 8.5, cor: [0.35, 0.37, 0.4] });
 pdf.linha(M, A - M - 50, L - M, A - M - 50, 0.8, 0.8);

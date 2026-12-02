@@ -9,7 +9,7 @@
 //   stop     1,0 ATR
 //   alvo     2,0 R
 //   escada   travas em 1/3, 2/3, 3/3, 4/3 e 5/3 de R, fator 0,60
-//   trava    alvo +0,5 R, corte -0,5 R
+  //   trava    alvo +1,0 R, corte -0,5 R
 (function () {
   'use strict';
   if (document.getElementById('robo-ciclos-card')) return;
@@ -19,7 +19,7 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 0.5, limiar: 0.6, rearmes: 4,
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 1.0, limiar: 0.6, rearmes: 4,
               sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
 
   var S = {
@@ -1143,6 +1143,7 @@
       ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
       ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
       ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="auto">Stop vira trava</option><option value="nada">Stop normal</option></select></label>',
+      ' <label class="rc-campo"><span>alvo trava</span><select class="rc-sel" id="rc-alvotrava"><option value="0.5">0,5R</option><option value="0.75">0,75R</option><option value="1" selected>1R</option></select></label>',
       ' <label class="rc-campo"><span>ritmo</span><select class="rc-sel" id="rc-ms"><option value="500">lento</option><option value="220" selected>normal</option><option value="80">rápido</option></select></label>',
       ' <button type="button" class="rc-btn" id="rc-rodar">Rodar</button>',
       ' <button type="button" class="rc-btn" id="rc-play">▶ testar</button>',
@@ -1170,6 +1171,14 @@
     el.sinal.value = CFG.sinal;
     el.limiar = card.querySelector('#rc-limiar');
     el.limiar.value = String(CFG.limiar);
+    el.alvotrava = card.querySelector('#rc-alvotrava');
+    el.alvotrava.value = String(CFG.alvoTrava);
+    el.alvotrava.addEventListener('change', function () {
+      CFG.alvoTrava = Number(el.alvotrava.value);
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
     el.alvos = card.querySelector('#rc-alvos');
     el.alvos.value = CFG.alvos;
     el.filtro = card.querySelector('#rc-filtro');

@@ -15,7 +15,7 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 0.5,
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 1.0,
               sinal: 'ema', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
   var S = { velas: [], ind: null, dir: null, ctx: null, vivo: false, timer: null, chart: null, serie: null, linhas: [] };
   var el = {};
