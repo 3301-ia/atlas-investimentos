@@ -18,6 +18,9 @@ const HALVING = Date.UTC(2024, 3, 20) / 1000;
 const TF = ['15m', '1h', '4h'];
 const LIMIARES = [0.5, 0.6, 0.7];
 const ALVOS = [0.5, 0.75, 1];
+// corte da trava: acompanha o padrão novo do motor (2,0R). Antes a matriz
+// rodava tudo em 0,5R, que a varredura mostrou ser o pior ponto.
+const CORTE = Number(process.env.CORTE || 2.0);
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
 function noFalso() {
@@ -143,11 +146,11 @@ for (const tf of TF) {
   const velas = (await pagina(tf, HALVING)).filter(c => c.time >= HALVING);
   // referência: o gatilho 8×16 antigo, que não usa limiar
   const ref = await rodada(velas, { tf, sinal: 'ciclos', filtro: 'base', hedge: 'auto', rearmes: 4,
-    limiar: 0.6, alvoTrava: 0.5, corte: 0.5 });
+    limiar: 0.6, alvoTrava: 0.5, corte: CORTE });
   const linhas = [];
   for (const limiar of LIMIARES) {
     const r = await rodada(velas, { tf, sinal: 'emasmtf', filtro: 'base', hedge: 'auto', rearmes: 4,
-      limiar, alvoTrava: 0.5, corte: 0.5 });
+      limiar, alvoTrava: 0.5, corte: CORTE });
     linhas.push({ limiar, ...r });
   }
   const escolhido = linhas.slice().sort((a, b) => b.dentro.liquido - a.dentro.liquido)[0].limiar;
@@ -156,7 +159,7 @@ for (const tf of TF) {
   const alvos = [];
   for (const alvoTrava of ALVOS) {
     const r = await rodada(velas, { tf, sinal: 'emasmtf', filtro: 'base', hedge: 'auto', rearmes: 4,
-      limiar: escolhido, alvoTrava, corte: 0.5 });
+      limiar: escolhido, alvoTrava, corte: CORTE });
     alvos.push({ alvoTrava, ...r });
   }
   const melhorAlvo = alvos.slice().sort((a, b) => b.dentro.liquido - a.dentro.liquido)[0].alvoTrava;

@@ -15,7 +15,7 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 1.0,
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 2.0, alvoTrava: 0.75,
               sinal: 'ema', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
   var S = { velas: [], ind: null, dir: null, ctx: null, vivo: false, timer: null, chart: null, serie: null, linhas: [] };
   var el = {};
@@ -90,7 +90,9 @@
   function fechar(ctx, i, preco, motivo) {
     var p = ctx.pos;
     p.travas.forEach(function (t) {
-      if (t.estado === 'aberta') { t.resultado = (t.preco - preco) * (-p.lado) * t.tamanho; t.estado = 'encerrada'; p.pnlT += t.resultado; }
+      // mesma correção do robo-ciclos.js: a perna vale (saida - entrada) x
+      // lado da perna, não o contrário
+      if (t.estado === 'aberta') { t.resultado = (preco - t.preco) * t.lado * t.tamanho; t.estado = 'encerrada'; p.pnlT += t.resultado; }
     });
     var principal = (preco - p.entrada) * p.lado * p.tamanho;
     ctx.ciclos.push({ i: p.i, saida: i, lado: p.lado, entrada: p.entrada, saida_: preco, motivo: motivo,
@@ -180,7 +182,7 @@
     var v = S.velas[ctx.i], p = ctx.pos, aberto = 0;
     if (p) {
       aberto = (v.close - p.entrada) * p.lado * p.tamanho;
-      p.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (t.preco - v.close) * (-p.lado) * t.tamanho; });
+      p.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (v.close - t.preco) * t.lado * t.tamanho; });
     }
     var ac = ctx.ciclos.filter(function (c) { return c.total > 0; }).length;
     var cls = function (x) { return x >= 0 ? 'rc-pos' : 'rc-neg'; };
@@ -311,7 +313,7 @@
       var ult = v[v.length - 1], c = S.ctx, ab = 0;
       if (c.pos) {
         ab = (ult.close - c.pos.entrada) * c.pos.lado * c.pos.tamanho;
-        c.pos.travas.forEach(function (t) { if (t.estado === 'aberta') ab += (t.preco - ult.close) * (-c.pos.lado) * t.tamanho; });
+        c.pos.travas.forEach(function (t) { if (t.estado === 'aberta') ab += (ult.close - t.preco) * t.lado * t.tamanho; });
       }
       el.linha.innerHTML = '<b>● AO VIVO</b> · vela ' + hhmm(ult.time) + ' · ' + n(ult.close, 1) +
         ' · ciclos ' + c.ciclos.length + ' · acumulado <span class="' + ((c.equity + ab) >= 0 ? 'rc-pos' : 'rc-neg') + '">' + usd(c.equity + ab) + '</span> · lido ' + agora();

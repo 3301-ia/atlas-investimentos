@@ -19,6 +19,8 @@ const REARMES = Number(process.argv[6] || 4);
 const LIMIAR = Number(process.argv[7] || 0.6);
 const ALVO_TRAVA = Number(process.argv[8] || 0.5);
 const CORTE_TRAVA = Number(process.argv[9] || 0.5);
+// VETO=di|rsi: o lado só passa se o indicador não apontar ao contrário
+const VETO = process.env.VETO || '';
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -93,7 +95,7 @@ async function paginaRede(tf, desde) {
 
 /* ── motor ────────────────────────────────────────────────────────────── */
 const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
-  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA };
+  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO };
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();
@@ -163,12 +165,12 @@ let aberto = 0;
 const viva = R.estado.teste.pos;
 if (viva) {
   aberto = (ultima.close - viva.entrada) * viva.lado * viva.tamanho;
-  viva.travas.forEach(t => { if (t.estado === 'aberta') aberto += (t.preco - ultima.close) * (-viva.lado) * t.tamanho; });
+  viva.travas.forEach(t => { if (t.estado === 'aberta') aberto += (ultima.close - t.preco) * t.lado * t.tamanho; });
 }
 const custoAberto = viva ? custoCiclo({ tamanho: viva.tamanho, entrada: viva.entrada, precoSaida: ultima.close, reentradas: viva.reentradas, lista: viva.travas, motivo: 'zero' }) : 0;
 
 const resumo = {
-  tf: TF, sinal: SINAL, filtro: FILTRO, protecao: PROTECAO,
+  tf: TF, sinal: SINAL, filtro: FILTRO, protecao: PROTECAO, veto: VETO || 'nenhum',
   de: new Date(R.estado.velas[0].time * 1000).toISOString().slice(0, 10),
   ate: new Date(R.estado.velas[n - 1].time * 1000).toISOString().slice(0, 10),
   velas: n, dias: +dias.toFixed(0), ciclos: ciclos.length,

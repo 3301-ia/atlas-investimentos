@@ -28,8 +28,8 @@ const CFG = {
   sinal: process.env.SINAL || 'emasmtf',
   rearmes: 4,
   limiar: Number(process.env.LIMIAR || 0.6),
-  alvoTrava: Number(process.env.ALVO_TRAVA || 1.0),
-  corte: Number(process.env.CORTE || 0.5)
+  alvoTrava: Number(process.env.ALVO_TRAVA || 0.75),
+  corte: Number(process.env.CORTE || 2.0)
 };
 const DESDE = Number(process.env.DESDE || HALVING);
 const JANELA = Number(process.env.JANELA || 0);   // 0 = desde o halving

@@ -19,8 +19,15 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0.5, alvoTrava: 1.0, limiar: 0.6, rearmes: 4,
-              sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
+  // corte da trava em 2,0R: cortar cedo a perna travada era o que mais custava.
+  // Medido desde o halving nos três tempos (tools/sim-halving.mjs), com a
+  // contabilidade de perna corrigida: 15m +2.322,90 (era +1.345,37 em 0,5R),
+  // 1h +2.894,52 (era +2.416,00), 4h +1.714,69 (era +1.617,75).
+  // trava alvo 0,75R: na matriz refeita (tools/oos-matriz.mjs) é a melhor soma
+  // nos três tempos, tanto em 2024-25 quanto em 2026 — 15m +1.685,22/+751,72,
+  // 1h +1.876,20/+957,70, 4h +1.706,05/+478,37.
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 2.0, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
+              sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -335,7 +342,7 @@
         try { mv = await window.fetchCandles(CFG.ativo, maiores[q], 1500); } catch (e) { mv = null; }
         if (Array.isArray(mv) && mv.length > 60) externos.push({ velas: mv, ind: indicadores(mv) });
       }
-      return pilhaMTF(v, externos);
+      return aplicarVeto(pilhaMTF(v, externos), v);
     }
     if (CFG.sinal === 'cascata') {
       var base = typeof window.emaDir === 'function' ? window.emaDir(v, 8, 16)
@@ -372,6 +379,19 @@
     return null;
   }
 
+  // VETO: o lado do sinal só passa se o indicador escolhido não apontar ao
+  // contrário na mesma vela. Medido em tools/fx-indicadores.mjs: DI+/DI- e RSI
+  // separam os ciclos bons dos ruins (a carteira "contra" deles perde), por
+  // isso são os dois que valem como veto. Não é gatilho: nunca cria lado.
+  function aplicarVeto(dir, v) {
+    if (!CFG.veto || !dir) return dir;
+    var ind = indicadores(v), lado;
+    if (CFG.veto === 'di') lado = function (i) { return ind.dmais[i] > ind.dmenos[i] ? 1 : ind.dmais[i] < ind.dmenos[i] ? -1 : 0; };
+    else if (CFG.veto === 'rsi') lado = function (i) { var r = ind.rsi[i]; return r == null ? 0 : r > 55 ? 1 : r < 45 ? -1 : 0; };
+    else return dir;
+    return dir.map(function (x, i) { if (!x) return 0; return lado(i) === -x ? 0 : x; });
+  }
+
   /* ── modo de teste: uma vela por passo ───────────────────────────── */
   function novoTeste(i0) {
     return { i: i0, pos: null, ciclos: [], equity: 0, aberto: 0, marcadores: [], inicio: i0 };
@@ -402,7 +422,11 @@
     var p = ctx.pos;
     p.travas.forEach(function (t) {
       if (t.estado === 'aberta') {
-        t.resultado = (t.preco - preco) * (-p.lado) * t.tamanho;
+        // P&L da perna = (saida - entrada) x lado DA PERNA x tamanho. Antes era
+        // (t.preco - preco) * (-p.lado), que é o mesmo número com o sinal
+        // trocado: toda perna ainda aberta no fim do ciclo era contada ao
+        // contrário. O backtest já usa a forma certa em vectra-backtest.js.
+        t.resultado = (preco - t.preco) * t.lado * t.tamanho;
         t.estado = 'encerrada'; t.saida = i; p.pnlTravas += t.resultado;
       }
     });
@@ -849,7 +873,7 @@
     var aberto = 0;
     if (p) {
       aberto = (v.close - p.entrada) * p.lado * p.tamanho;
-      p.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (t.preco - v.close) * (-p.lado) * t.tamanho; });
+      p.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (v.close - t.preco) * t.lado * t.tamanho; });
     }
     var acertos = ctx.ciclos.filter(function (c) { return c.total > 0; }).length;
     var custos = ctx.ciclos.reduce(function (s, q) { return s + custoCiclo(q); }, 0);
@@ -1050,7 +1074,7 @@
       var aberto = 0;
       if (ctx.pos) {
         aberto = (ult.close - ctx.pos.entrada) * ctx.pos.lado * ctx.pos.tamanho;
-        ctx.pos.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (t.preco - ult.close) * (-ctx.pos.lado) * t.tamanho; });
+        ctx.pos.travas.forEach(function (t) { if (t.estado === 'aberta') aberto += (ult.close - t.preco) * t.lado * t.tamanho; });
       }
       el.vivoLinha.innerHTML = '<b>● AO VIVO</b> · vela ' + hhmm(ult.time) + ' · ' + n(ult.close, 1) +
         ' · ciclos ' + ctx.ciclos.length + ' · acumulado <span class="' + ((ctx.equity + aberto) >= 0 ? 'rc-pos' : 'rc-neg') + '">' + usd(ctx.equity + aberto) + '</span>' +
@@ -1143,7 +1167,7 @@
       ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
       ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
       ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="auto">Stop vira trava</option><option value="nada">Stop normal</option></select></label>',
-      ' <label class="rc-campo"><span>alvo trava</span><select class="rc-sel" id="rc-alvotrava"><option value="0.5">0,5R</option><option value="0.75">0,75R</option><option value="1" selected>1R</option></select></label>',
+      ' <label class="rc-campo"><span>alvo trava</span><select class="rc-sel" id="rc-alvotrava"><option value="0.5">0,5R</option><option value="0.75" selected>0,75R</option><option value="1">1R</option></select></label>',
       ' <label class="rc-campo"><span>ritmo</span><select class="rc-sel" id="rc-ms"><option value="500">lento</option><option value="220" selected>normal</option><option value="80">rápido</option></select></label>',
       ' <button type="button" class="rc-btn" id="rc-rodar">Rodar</button>',
       ' <button type="button" class="rc-btn" id="rc-play">▶ testar</button>',
