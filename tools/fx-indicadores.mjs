@@ -201,6 +201,25 @@ const m50 = sma(cl, 50), m20 = sma(cl, 20);
 const atr14 = atrSimples(velas, 14);
 const fvg = fvgDir(velas);
 
+/* ── CVD INSTITUCIONAL: fluxo agressor acumulado e sua divergência ────── */
+// delta da vela = volume comprador agressor - vendedor (taker x 2 - volume,
+// a mesma conta de "Esforço" da lista fx); o CVD é a soma corrida. O valor
+// absoluto não diz nada: valem a inclinação e a divergência contra o preço.
+const delta = velas.map(c => (c.volume && c.taker) ? c.taker * 2 - c.volume : 0);
+const cvd = (() => { let a = 0; return delta.map(d => (a += d)); })();
+const mediaMovel = (a, n) => {
+  const o = new Array(a.length).fill(null); let s = 0;
+  for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; }
+  return o;
+};
+const desvioMovel = (a, n, med) => a.map((_, i) => {
+  if (i < n - 1 || med[i] == null) return null;
+  let acc = 0;
+  for (let j = 0; j < n; j++) { const d = a[i - j] - med[i]; acc += d * d; }
+  return Math.sqrt(acc / n);
+});
+const deltaMedia = mediaMovel(delta, 20), deltaDesvio = desvioMovel(delta, 20, deltaMedia);
+
 let dirImperial = null;
 try {
   const mod = await import(pathToFileURL(resolve(RAIZ, 'atlas-ui/core/imperial.js')).href);
@@ -243,6 +262,52 @@ const votos = [
     if (a == null || a < 20) return 0;
     return ind.dmais[i] > ind.dmenos[i] ? 1 : ind.dmais[i] < ind.dmenos[i] ? -1 : 0;
   }],
+  ['CVD institucional (inclinação de 20 velas)', i => {
+    if (i < 20 || !velas[i].volume) return 0;
+    const d = cvd[i] - cvd[i - 20];
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  }],
+  ['CVD divergência (preço x fluxo, 60 velas)', i => {
+    // mesma leitura do painel: metade recente contra a metade anterior
+    const nJan = 60; if (i < nJan) return 0;
+    const de = i - nJan, meio = de + nJan / 2;
+    let maxP1 = -Infinity, maxP2 = -Infinity, minP1 = Infinity, minP2 = Infinity;
+    let maxC1 = -Infinity, maxC2 = -Infinity, minC1 = Infinity, minC2 = Infinity;
+    for (let j = de; j < i; j++) {
+      const a = j < meio;
+      if (velas[j].high > (a ? maxP1 : maxP2)) { if (a) maxP1 = velas[j].high; else maxP2 = velas[j].high; }
+      if (velas[j].low < (a ? minP1 : minP2)) { if (a) minP1 = velas[j].low; else minP2 = velas[j].low; }
+      if (cvd[j] > (a ? maxC1 : maxC2)) { if (a) maxC1 = cvd[j]; else maxC2 = cvd[j]; }
+      if (cvd[j] < (a ? minC1 : minC2)) { if (a) minC1 = cvd[j]; else minC2 = cvd[j]; }
+    }
+    if (maxP2 > maxP1 && maxC2 < maxC1) return -1;   // topo mais alto sem fluxo
+    if (minP2 < minP1 && minC2 > minC1) return 1;    // fundo mais baixo com fluxo
+    return 0;
+  }],
+  ['CVD absorção (delta 1,5 desvios + RSI extremo)', i => {
+    if (i < 20 || deltaDesvio[i] == null || !deltaDesvio[i] || r14[i] == null) return 0;
+    const z = (delta[i] - deltaMedia[i]) / deltaDesvio[i];
+    if (z < -1.0 && r14[i] >= 60) return -1;   // distribuição no topo (afrouxado)
+    if (z > 1.0 && r14[i] <= 40) return 1;     // acumulação no fundo (afrouxado)
+    return 0;
+  }],
+  ['EMA 200 inclinada (20 velas)', i => {
+    if (i < 20 || e200[i] == null || e200[i - 20] == null) return 0;
+    return e200[i] > e200[i - 20] ? 1 : e200[i] < e200[i - 20] ? -1 : 0;
+  }],
+  ['Pilha de EMAs aberta (largura >= 1,5 ATR)', i => {
+    if (atr14[i] == null || !atr14[i] || e8[i] == null || e200[i] == null) return 0;
+    const vals = [e8[i], e16[i], e55[i], m56[i], m89[i], e98[i], e200[i]].filter(x => x != null);
+    if (vals.length < 7) return 0;
+    const largura = (Math.max(...vals) - Math.min(...vals)) / atr14[i];
+    if (largura < 1.5) return 0;               // comprimida: sem lado
+    return vals[0] > vals[6] ? 1 : -1;
+  }],
+  ['Preço longe da EMA 200 (3 ATR)', i => {
+    if (atr14[i] == null || !atr14[i] || e200[i] == null) return 0;
+    const d = (cl[i] - e200[i]) / atr14[i];
+    return d > 3 ? 1 : d < -3 ? -1 : 0;
+  }],
   ['Confluência (9 votos, nível 3)', i => {
     let s = 0;
     s += e8[i] > e16[i] ? 1 : e8[i] < e16[i] ? -1 : 0;
@@ -265,19 +330,26 @@ const fecha = o => ({ ciclos: o.ciclos, acerto: +(o.ganhos / (o.ciclos || 1) * 1
 
 const amostra = {}, teste = {};
 const base = { amostra: novo(), teste: novo() };
+// registra, por ciclo, quais indicadores confirmaram o lado — usado no estudo
+// de combinação (qual conjunto de indicadores maximiza o resultado por ciclo).
+const cicloRegs = [];
 for (const q of ciclos) {
   const k = porTempo.get(R.estado.velas[q.i].time);
   const l = q.total - R.custoCiclo(q);
   const ano = new Date(R.estado.velas[Math.min(q.saida, n - 1)].time * 1000).getUTCFullYear();
   const alvo = ano >= 2026 ? teste : amostra;
   soma(ano >= 2026 ? base.teste : base.amostra, q, l);
-  if (k == null) continue;
-  for (const [nome, f] of votos) {
-    const a = alvo[nome] || (alvo[nome] = { confirma: novo(), contra: novo(), neutro: novo() });
-    let v = 0;
-    try { v = f(k) || 0; } catch (e) { v = 0; }
-    soma(v === 0 ? a.neutro : v === q.lado ? a.confirma : a.contra, q, l);
+  const reg = { q, ano, l, confirma: [] };
+  if (k != null) {
+    for (const [nome, f] of votos) {
+      const a = alvo[nome] || (alvo[nome] = { confirma: novo(), contra: novo(), neutro: novo() });
+      let v = 0;
+      try { v = f(k) || 0; } catch (e) { v = 0; }
+      soma(v === 0 ? a.neutro : v === q.lado ? a.confirma : a.contra, q, l);
+      if (v === q.lado) reg.confirma.push(nome);
+    }
   }
+  cicloRegs.push(reg);
 }
 
 // por ciclo é a comparação justa: filtrar sempre corta ciclos, então o que
@@ -313,3 +385,55 @@ console.log('\ndetalhe por indicador em 2026 (confirma / contra / neutro):');
 for (const l of linhas) {
   console.log(`${l.indicador}: ${JSON.stringify(l.teste)}`);
 }
+
+// ── estudo de combinação: qual conjunto de indicadores maximiza o resultado ──
+// um ciclo passa no combo se TODOS os indicadores do conjunto confirmarem o
+// lado da operação. Mede retenção, resultado por ciclo e se o que foi filtrado
+// (contra) era realmente ruim — essa segunda parte é a que decide se o filtro
+// vale a pena.
+const combos = [
+  ['RSI 14 (55/45)'],
+  ['DI+ / DI- (14)'],
+  ['Confluência (9 votos, nível 3)'],
+  ['CVD institucional (inclinação de 20 velas)'],
+  ['ADX >= 20 com lado do DI'],
+  ['Bollinger %B (20,2)'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)', 'Confluência (9 votos, nível 3)'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)', 'Confluência (9 votos, nível 3)', 'CVD institucional (inclinação de 20 velas)'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)', 'Confluência (9 votos, nível 3)', 'ADX >= 20 com lado do DI'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)', 'Confluência (9 votos, nível 3)', 'Bollinger %B (20,2)'],
+  ['RSI 14 (55/45)', 'DI+ / DI- (14)', 'Confluência (9 votos, nível 3)', 'CVD institucional (inclinação de 20 velas)', 'ADX >= 20 com lado do DI'],
+];
+const pc2 = o => o.n ? +(o.liq / o.n).toFixed(2) : 0;
+const rows = combos.map(combo => {
+  const conf = cicloRegs.filter(r => r.ano >= 2026 && combo.every(c => r.confirma.includes(c)));
+  const contra = cicloRegs.filter(r => r.ano >= 2026 && combo.some(c => r.confirma.includes(c)) === false && combo.some(c => r.confirma.includes(c)) === true);
+  // contra = ciclos em que PELO MENOS um confirmou mas nem todos (incompleto)
+  const inc = cicloRegs.filter(r => r.ano >= 2026 && combo.some(c => r.confirma.includes(c)) && !combo.every(c => r.confirma.includes(c)));
+  const liq = conf.reduce((s, r) => s + r.l, 0);
+  const liqInc = inc.reduce((s, r) => s + r.l, 0);
+  const liqBase = base.teste.liquido;
+  const nBase = base.teste.ciclos;
+  return {
+    combo: combo.join(' + ').replace('RSI 14 (55/45)', 'RSI').replace('DI+ / DI- (14)', 'DI').replace('Confluência (9 votos, nível 3)', 'Conf').replace('CVD institucional (inclinação de 20 velas)', 'CVD').replace('ADX >= 20 com lado do DI', 'ADX').replace('Bollinger %B (20,2)', 'BB'),
+    n: conf.length, ret: +(conf.length / (nBase || 1) * 100).toFixed(0),
+    liq: +liq.toFixed(2), porCiclo: pc2({ n: conf.length, liq }),
+    ganho: +(pc2({ n: conf.length, liq }) - pc(base.teste)).toFixed(2),
+    incN: inc.length, incLiq: +liqInc.toFixed(2),
+  };
+}).sort((a, b) => b.porCiclo - a.porCiclo);
+console.log('\n== estudo de combinação (2026) — filtro por conjunto de indicadores ==');
+console.log('combo'.padEnd(46) + 'ciclos'.padStart(8) + 'retém'.padStart(8) + 'líquido'.padStart(11) + '/ciclo'.padStart(9) + 'ganho/c'.padStart(9) + '  incompletos (n·líq)');
+for (const r of rows) {
+  console.log(
+    r.combo.padEnd(46) +
+    String(r.n).padStart(8) +
+    (r.ret + '%').padStart(8) +
+    (r.liq >= 0 ? '+' : '') + r.liq.toFixed(2).padStart(10) +
+    (r.porCiclo >= 0 ? '+' : '') + r.porCiclo.toFixed(2).padStart(9) +
+    (r.ganho >= 0 ? '+' : '') + r.ganho.toFixed(2).padStart(9) +
+    `  ${r.incN}c · ${r.incLiq >= 0 ? '+' : ''}${r.incLiq.toFixed(2)}`
+  );
+}
+console.log(`\nbase 2026: ${base.teste.ciclos}c · +${base.teste.liquido.toFixed(2)} · ${pc(base.teste).toFixed(2)}/c`);
