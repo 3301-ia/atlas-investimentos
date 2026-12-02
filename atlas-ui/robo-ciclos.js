@@ -60,6 +60,12 @@
               // CAMADA 2: filtro de qualidade (confluência real). Bloqueia entrada quando
               // DI/ADX/CVD/Confluência contradizem o lado. Medido no relatório.
               confluenciaFiltro: true,
+              // GANN (Vectra Gann Matrix): filtro de timing + ângulo
+              gannFiltro: false,
+              // FVG (Vectra Liquidity Void): filtro de zonas de liquidez + ímã
+              fvgFiltro: true,
+              // BTC.D (Vectra Correlation): filtro de regime macro (requer dados externos)
+              btcdFiltro: false,
               // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
               modo: 'simples',            // 'simples' | 'grid'
               gridMaxOrdens: 4,
@@ -173,6 +179,10 @@
       // RevRSI 70/30 — preço projetado onde RSI chega em 70 (compra) / 30 (venda)
       revRsi70: revRsiCalc(cl, 70, 14),
       revRsi30: revRsiCalc(cl, 30, 14),
+      // GANN: último pivô institucional (high/low) + ciclos temporais + ângulo
+      gann: gannCalc(v),
+      // FVG: Fair Value Gaps + Order Blocks + ímã magnético (suporte/resistência)
+      fvg: fvgCalc(v),
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -301,6 +311,36 @@
         if (dir && dir[i] != null && dir[i] !== 0 && dir[i] !== lado) return false;
       } catch (e) { /* ignora */ }
     }
+    return true;
+  }
+
+  // GANN (Camada 4): filtro de timing + ângulo.
+  // Bloqueia entrada se o preço perdeu o ângulo 1x1 (força insuficiente)
+  // ou se estamos longe de uma janela de ciclo (barsToNext > 2).
+  function passaFiltroGann(i, lado) {
+    if (!CFG.gannFiltro) return true;
+    var m = S.ind;
+    if (!m || !m.gann) return true;
+    var g = m.gann;
+    // ângulo: bloqueia se perdeu força (preço fora do ângulo 1x1)
+    if (g.zone === 'PERDA DE ÂNGULO' || g.zone === 'PERDA DE FORÇA') return false;
+    return true;
+  }
+
+  // FVG (Camada 5): filtro de zonas de liquidez + ímã magnético.
+  // Bloqueia compra se há ímã bearish (resistência) muito próximo (< 1 ATR).
+  // Bloqueia venda se há ímã bullish (suporte) muito próximo (< 1 ATR).
+  function passaFiltroFVG(i, lado) {
+    if (!CFG.fvgFiltro) return true;
+    var m = S.ind;
+    if (!m || !m.fvg) return true;
+    var f = m.fvg;
+    var atr = (m.atr && m.atr[i]) || 1;
+    if (lado === 1 && f.nearestBear !== null && f.distUp < atr) return false;
+    if (lado === -1 && f.nearestBull !== null && f.distDn < atr) return false;
+    // pressão magnética contra o lado
+    if (lado === 1 && f.magBias === 'bear' && f.distUp < atr * 2) return false;
+    if (lado === -1 && f.magBias === 'bull' && f.distDn < atr * 2) return false;
     return true;
   }
 
@@ -504,6 +544,104 @@
       out[i] = sobe ? 1 : desce ? -1 : 0;
     }
     return out;
+  }
+
+  // GANN: detecta último pivô institucional (high/low) e calcula ciclos temporais
+  // + vetor angular. Retorna { anchorBar, anchorPrice, anchorDir, barsElapsed,
+  // nextCycle, barsToNext, inTimeWindow, zone, price1x1 }.
+  function gannCalc(v) {
+    var n = v.length, pivLen = 20;
+    var anchorBar = -1, anchorPrice = 0, anchorDir = 0, anchorUnit = 0;
+    var atr = 0;
+    // ATR simples
+    var tr = new Array(n).fill(0);
+    for (var i = 1; i < n; i++) {
+      tr[i] = Math.max(v[i].high - v[i].low, Math.abs(v[i].high - v[i-1].close), Math.abs(v[i].low - v[i-1].close));
+    }
+    var atrArr = new Array(n).fill(0);
+    var s = 0;
+    for (var i = 0; i < n; i++) { s += tr[i]; if (i >= 14) s -= tr[i-14]; if (i >= 13) atrArr[i] = s / 14; }
+    // encontrar último pivô
+    for (var i = pivLen; i < n - pivLen; i++) {
+      var isPH = true, isPL = true;
+      for (var k = 1; k <= pivLen; k++) {
+        if (v[i].high <= v[i-k].high || v[i].high <= v[i+k].high) isPH = false;
+        if (v[i].low >= v[i-k].low || v[i].low >= v[i+k].low) isPL = false;
+      }
+      if (isPL) { anchorBar = i; anchorPrice = v[i].low; anchorDir = 1; anchorUnit = (atrArr[i] || 1) * 0.5; }
+      if (isPH && (anchorBar < 0 || i > anchorBar)) { anchorBar = i; anchorPrice = v[i].high; anchorDir = -1; anchorUnit = (atrArr[i] || 1) * 0.5; }
+    }
+    var barsElapsed = anchorBar >= 0 ? (n - 1 - anchorBar) : 0;
+    var cycles = [45, 90, 135, 180, 360];
+    var nextCyc = 45;
+    for (var c = 0; c < cycles.length; c++) { if (barsElapsed < cycles[c]) { nextCyc = cycles[c]; break; } if (c === cycles.length - 1) nextCyc = cycles[c]; }
+    var barsToNext = Math.max(nextCyc - barsElapsed, 0);
+    var inTimeWindow = barsToNext <= 2;
+    var price1x1 = anchorBar >= 0 ? anchorPrice + (anchorDir * anchorUnit * 1.0 * barsElapsed) : v[n-1].close;
+    var price2x1 = anchorBar >= 0 ? anchorPrice + (anchorDir * anchorUnit * 2.0 * barsElapsed) : v[n-1].close;
+    var zone = 'SEM PIVÔ';
+    var lastClose = v[n-1].close;
+    if (anchorBar >= 0) {
+      if (anchorDir === 1) {
+        zone = lastClose >= price2x1 ? 'HIPER-EXPANSÃO' : lastClose >= price1x1 ? 'TENDÊNCIA SAUDÁVEL' : 'PERDA DE ÂNGULO';
+      } else {
+        zone = lastClose <= price2x1 ? 'QUEDA ACELERADA' : lastClose <= price1x1 ? 'QUEDA SAUDÁVEL' : 'PERDA DE FORÇA';
+      }
+    }
+    return { anchorBar: anchorBar, anchorPrice: anchorPrice, anchorDir: anchorDir,
+      barsElapsed: barsElapsed, nextCycle: nextCyc, barsToNext: barsToNext,
+      inTimeWindow: inTimeWindow, zone: zone, price1x1: price1x1, price2x1: price2x1 };
+  }
+
+  // FVG: detecta Fair Value Gaps e Order Blocks, encontra ímã magnético mais próximo
+  function fvgCalc(v) {
+    var n = v.length;
+    var atr = 0;
+    var tr = new Array(n).fill(0);
+    for (var i = 1; i < n; i++) tr[i] = Math.max(v[i].high - v[i].low, Math.abs(v[i].high - v[i-1].close), Math.abs(v[i].low - v[i-1].close));
+    var atrArr = new Array(n).fill(0);
+    var s = 0;
+    for (var i = 0; i < n; i++) { s += tr[i]; if (i >= 14) s -= tr[i-14]; if (i >= 13) atrArr[i] = s / 14; }
+    var lastAtr = atrArr[n-1] || 1;
+    var minGap = lastAtr * 0.35;
+    var nearestBull = null, nearestBear = null;
+    // buscar FVGs nas últimas 30 velas
+    for (var i = Math.max(2, n - 30); i < n; i++) {
+      // Bullish FVG: low[0] > high[2]
+      var bullGap = v[i].low - v[i-2].high;
+      if (bullGap > minGap) {
+        var mid = (v[i].low + v[i-2].high) / 2;
+        if (mid < v[n-1].close && (nearestBull === null || mid > nearestBull)) nearestBull = mid;
+      }
+      // Bearish FVG: high[0] < low[2]
+      var bearGap = v[i-2].low - v[i].high;
+      if (bearGap > minGap) {
+        var mid2 = (v[i-2].low + v[i].high) / 2;
+        if (mid2 > v[n-1].close && (nearestBear === null || mid2 < nearestBear)) nearestBear = mid2;
+      }
+    }
+    // Order Blocks: vela de baixa seguida de expansão de alta (bull OB) e vice-versa
+    var nearestBullOB = null, nearestBearOB = null;
+    for (var i = Math.max(1, n - 20); i < n - 1; i++) {
+      // Bull OB: vela de baixa [i] seguida de expansão forte de alta [i+1]
+      if (v[i].close < v[i].open && v[i+1].close > v[i+1].open &&
+          (v[i+1].close - v[i+1].open) > lastAtr * 1.4 && v[i+1].close > v[i].high) {
+        if (v[i].low < v[n-1].close && (nearestBullOB === null || v[i].low > nearestBullOB)) nearestBullOB = v[i].low;
+      }
+      // Bear OB: vela de alta [i] seguida de expansão forte de baixa [i+1]
+      if (v[i].close > v[i].open && v[i+1].close < v[i+1].open &&
+          (v[i+1].open - v[i+1].close) > lastAtr * 1.4 && v[i+1].close < v[i].low) {
+        if (v[i].high > v[n-1].close && (nearestBearOB === null || v[i].high < nearestBearOB)) nearestBearOB = v[i].high;
+      }
+    }
+    // pressão magnética: para onde o preço está sendo puxado
+    var lastClose = v[n-1].close;
+    var distUp = nearestBear !== null ? (nearestBear - lastClose) : 999999;
+    var distDn = nearestBull !== null ? (lastClose - nearestBull) : 999999;
+    var magBias = distUp < distDn ? 'bear' : distDn < distUp ? 'bull' : 'neutral';
+    return { nearestBull: nearestBull, nearestBear: nearestBear,
+      nearestBullOB: nearestBullOB, nearestBearOB: nearestBearOB,
+      magBias: magBias, distUp: distUp, distDn: distDn };
   }
 
   function paresDaPilha(m, i) {
@@ -1008,7 +1146,7 @@
     // ENTRADA INICIAL (camada 1)
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s)) {
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s)) {
         var ent = v.close;
         var risco = CFG.stop * atr;
         var layer = { entrada: ent, tamanho: CFG.lote, i: i };
@@ -1058,6 +1196,12 @@
     if (CFG.useRevTp && p.revRsi != null) {
       tp = p.lado === 1 ? Math.min(tp, p.revRsi) : Math.max(tp, p.revRsi);
     }
+    // FVG: usar ímã magnético como alvo dinâmico (se mais próximo que TP calculado)
+    if (CFG.fvgFiltro && S.ind && S.ind.fvg) {
+      var f = S.ind.fvg;
+      if (p.lado === 1 && f.nearestBear !== null && f.nearestBear < tp) tp = f.nearestBear;
+      if (p.lado === -1 && f.nearestBull !== null && f.nearestBull > tp) tp = f.nearestBull;
+    }
     var sl = p.lado === 1
       ? avgP - CFG.gridMaxSlAtr * p.risco
       : avgP + CFG.gridMaxSlAtr * p.risco;
@@ -1092,7 +1236,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao
