@@ -17,13 +17,19 @@ const PROTECAO = process.argv[4] || 'auto';
 const SINAL = process.argv[5] || 'ciclos';
 const REARMES = Number(process.argv[6] || 4);
 const LIMIAR = Number(process.argv[7] || 0.6);
-const ALVO_TRAVA = Number(process.argv[8] || 0.5);
+const ALVO_TRAVA = Number(process.argv[8] || 0.75);   // padrão do motor
 const CORTE_TRAVA = Number(process.argv[9] || 0);   // 0 = trava sem stop
 // VETO=di|rsi: o lado só passa se o indicador não apontar ao contrário
 const VETO = process.env.VETO || '';
 // TRAVA=parcial: cada nível realiza parte da principal (1 fill, sem posição
 // contrária). Sem a variável, a trava é a contrária do relatório de 20/11.
 const TRAVA = process.env.TRAVA || 'contraria';
+// ALVO em R: 2 padrão; o exemplo do dono (1R de stop, 6R de alvo) usa 6
+const ALVO_R = Number(process.env.ALVO || 2);
+// FATOR: tamanho de cada trava em fração do lote. São 5 níveis, então 0,6 dá
+// 3x o principal em posições contrárias; 0,2 dá exatamente 1x — o livro
+// equilibrado do exemplo do dono (0,02 comprado contra 0,02 vendido).
+const FATOR = process.env.FATOR ? Number(process.env.FATOR) : null;
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -98,7 +104,7 @@ async function paginaRede(tf, desde) {
 
 /* ── motor ────────────────────────────────────────────────────────────── */
 const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
-  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA };
+  alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA, alvo: ALVO_R };
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a
 // mesma paginação, guardada por tempo para não repetir as chamadas
 const cacheVelas = new Map();
@@ -113,6 +119,7 @@ new Function('window', 'document', 'localStorage', 'LightweightCharts', 'fetch',
 const R = win.RoboCiclos;
 await new Promise(r => setTimeout(r, 150));
 Object.assign(R.config, CFG);
+if (FATOR != null) R.config.fator = FATOR;
 
 const todas = await pagina(TF, HALVING);
 const velas = todas.filter(c => c.time >= HALVING);

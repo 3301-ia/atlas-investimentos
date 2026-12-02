@@ -774,6 +774,7 @@
         var nivel = p.entrada + p.lado * niv * d2;
         if ((p.lado === 1 && v.high >= nivel) || (p.lado === -1 && v.low <= nivel)) {
           p.usados[k] = 1;
+          if (CFG.travaModo === 'nenhuma') return;   // sem escada: só stop e alvo
           if (CFG.travaModo === 'parcial') {
             // realiza parte da principal no nível: é uma venda (ou compra) de
             // fechamento, um fill só, e não deixa posição contrária nem stop.
