@@ -26,10 +26,13 @@
   // trava alvo 0,75R: na matriz refeita (tools/oos-matriz.mjs) é a melhor soma
   // nos três tempos, tanto em 2024-25 quanto em 2026 — 15m +1.685,22/+751,72,
   // 1h +1.876,20/+957,70, 4h +1.706,05/+478,37.
-  // corte 0 = a trava não tem stop (só sai no alvo ou no fim do ciclo): ganha
-  // nos três tempos — 15m +2.458,60 contra +2.436,94 em 2,0R, 1h +2.853,46,
-  // 4h +2.187,84. Era o ponto que o dono apontava: trava não é stop.
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
+  // corte = null: a trava não tem stop (só sai no alvo ou no fim do ciclo).
+  // corte = 0: stop no PRÓPRIO preço da trava — sai no zero a zero, que é o
+  // comportamento do dono no cTrader (a venda dá breakeven na ordem e o
+  // contrato se anula; quem paga o movimento é a principal). Antes o 0 era
+  // sentinela de "sem stop" e o zero a zero não dava para ser testado.
+  // corte > 0: stop a tantos R do nível, acima (compra) ou abaixo (venda).
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
               sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '',
               // 'contraria' = cada trava é uma posição de lado oposto (relatório de
               // 20/11). 'parcial' = a trava encerra parte da principal no nível, sem
@@ -791,15 +794,18 @@
           }
           p.travas.push({ nivel: niv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote,
                           alvo: nivel - p.lado * CFG.alvoTrava * d2,
-                          // corte 0 = trava sem stop: null, e o teste de saída
-                          // ignora o corte. (Infinity não serve: no lado venda a
+                          // null = trava sem stop e o teste de saída ignora o
+                          // corte. (Infinity não serve: no lado venda a
                           // comparação "preço <= corte" vira sempre verdadeira.)
-                          corte: CFG.corte > 0 ? nivel + p.lado * CFG.corte * d2 : null,
+                          corte: CFG.corte == null ? null : nivel + p.lado * CFG.corte * d2,
                           aberta: i, estado: 'aberta', resultado: 0 });
         }
       });
       p.travas.forEach(function (t) {
-        if (t.estado !== 'aberta') return;   // 'parcial' já foi realizada no nível
+        // 'parcial' já foi realizada no nível. A trava também não sai na vela
+        // em que nasceu: com corte no próprio preço (zero a zero) o pavio que
+        // criou o nível fecharia a perna no mesmo instante.
+        if (t.estado !== 'aberta' || t.aberta >= i) return;
         if (p.lado === 1) {
           if (v.low <= t.alvo) { t.resultado = (t.preco - t.alvo) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
           else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; }

@@ -18,7 +18,9 @@ const SINAL = process.argv[5] || 'ciclos';
 const REARMES = Number(process.argv[6] || 4);
 const LIMIAR = Number(process.argv[7] || 0.6);
 const ALVO_TRAVA = Number(process.argv[8] || 0.75);   // padrão do motor
-const CORTE_TRAVA = Number(process.argv[9] || 0);   // 0 = trava sem stop
+// 9º argumento: stop da trava. Ausente = sem stop (null); 0 = zero a zero no
+// preço da própria trava; >0 = tantos R acima/abaixo do nível.
+const CORTE_TRAVA = process.argv[9] === undefined || process.argv[9] === '' ? null : Number(process.argv[9]);
 // VETO=di|rsi: o lado só passa se o indicador não apontar ao contrário
 const VETO = process.env.VETO || '';
 // TRAVA=parcial: cada nível realiza parte da principal (1 fill, sem posição

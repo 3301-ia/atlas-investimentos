@@ -34,6 +34,30 @@ Então:
 
 As duas no mesmo par brigariam pela mesma posição. Escolha uma.
 
+## Corte da trava: zero a zero
+
+O stop da trava tem três modos no motor (`CFG.corte`):
+
+- `null` — sem stop: a perna só sai no alvo ou no fim do ciclo;
+- `0` — **zero a zero**: o stop fica no próprio preço da trava, então o
+  contrato se anula quando o preço volta ao nível e quem paga o movimento é a
+  principal (é o que se vê no cTrader: a venda com SL na entrada);
+- `> 0` — stop a tantos R do nível.
+
+Medido desde o halving (`node tools/sim-halving.mjs <tf> base auto emasmtf 4 0.6 0.75 <corte>`,
+fator 0,60, alvo da trava 0,75R):
+
+| tempo | sem stop | zero a zero |
+|---|---|---|
+| 15m | +83,91 | **+195,51** |
+| 1h | +1.677,11 | **+1.848,51** |
+| 4h | +1.204,43 | **+1.472,83** |
+
+O zero a zero ganha nos três tempos e também em 2026 (+180,00 / +751,86 /
++285,19). A trava também não pode sair na vela em que nasceu: com o corte no
+próprio preço, o pavio que criou o nível fechava a perna no mesmo instante e
+esse atalho inflava o resultado de qualquer escada.
+
 ## Números
 
 ```bash

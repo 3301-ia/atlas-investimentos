@@ -15,7 +15,7 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: 0, alvoTrava: 0.75,
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75,
               sinal: 'ema', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3] };
   var S = { velas: [], ind: null, dir: null, ctx: null, vivo: false, timer: null, chart: null, serie: null, linhas: [] };
   var el = {};
@@ -119,12 +119,13 @@
         if ((p.lado === 1 && v.high >= nivel) || (p.lado === -1 && v.low <= nivel)) {
           p.travas.push({ nivel: nv, preco: nivel, lado: -p.lado, tamanho: CFG.fator * CFG.lote, aberta: i,
                           alvo: nivel - p.lado * CFG.alvoTrava * d,
-                          corte: CFG.corte > 0 ? nivel + p.lado * CFG.corte * d : null, estado: 'aberta', resultado: 0 });
+                          // null = sem stop; 0 = breakeven no próprio preço da trava
+                          corte: CFG.corte == null ? null : nivel + p.lado * CFG.corte * d, estado: 'aberta', resultado: 0 });
           p.usados[k] = 1;
         }
       });
       p.travas.forEach(function (t) {
-        if (t.estado !== 'aberta') return;
+        if (t.estado !== 'aberta' || t.aberta >= i) return;   // não sai na vela em que nasceu
         if (p.lado === 1) {
           if (v.low <= t.alvo) { t.resultado = (t.preco - t.alvo) * t.tamanho; t.estado = 'alvo'; p.pnlT += t.resultado; }
           else if (t.corte != null && v.high >= t.corte) { t.resultado = (t.preco - t.corte) * t.tamanho; t.estado = 'corte'; p.pnlT += t.resultado; }
