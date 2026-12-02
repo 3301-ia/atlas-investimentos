@@ -66,8 +66,8 @@ const win = { document: doc, setTimeout, setInterval, clearInterval, clearTimeou
 
 /* ── velas desde o halving ─────────────────────────────────────────────── */
 const normaliza = lista => lista.map(c => Array.isArray(c)
-  ? { time: Math.floor(Number(c[0]) / 1000), open: +c[1], high: +c[2], low: +c[3], close: +c[4] }
-  : { time: Math.floor(Number(c.time) / 1000), open: +c.open, high: +c.high, low: +c.low, close: +c.close });
+  ? { time: Math.floor(Number(c[0]) / 1000), open: +c[1], high: +c[2], low: +c[3], close: +c[4], volume: +c[5], taker: +c[9] }
+  : { time: Math.floor(Number(c.time) / 1000), open: +c.open, high: +c.high, low: +c.low, close: +c.close, volume: +(c.volume || c[5] || 0), taker: +(c.taker || c[9] || 0) });
 
 async function pagina(tf, desde) {
   // cache em disco por tempo: rodar a matriz de testes não repagina a série
@@ -111,8 +111,10 @@ async function paginaRede(tf, desde) {
 }
 
 /* ── motor ────────────────────────────────────────────────────────────── */
+const SAIDA = process.env.SAIDA || 'neon+cvd';
 const CFG = { ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: FILTRO, hedge: PROTECAO, sinal: SINAL, lote: 0.01, rearmes: REARMES, limiar: LIMIAR,
   alvoTrava: ALVO_TRAVA, corte: CORTE_TRAVA, veto: VETO, travaModo: TRAVA, alvo: ALVO_R,
+  reversao: SAIDA
   };
 // sem REARME no ambiente vale o padrão do motor
 // o motor pede os tempos maiores por window.fetchCandles; no Node isso é a

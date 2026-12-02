@@ -52,13 +52,18 @@
               // FILTRO DE CLÍMAX: com o Effort Oscillator ligado (osc = dir × vol/volMa20 × range/atr14),
               // só entra a operação quando o clímax |osc| >= 3 confirma o lado. Medido em
               // tools/fx-indicadores.mjs: multClimax 3,0 separa os ciclos bons dos ruins.
-              climaxFiltro: true };
+              // SAIDA por reversao: com a operacao aberta, o Neon Rainbow (KAMA 100 x
+              // DEMA 21) ou a divergencia do CVD contra o preco confirmam o lado contrario
+              // e fecham a posicao no extremo da vela. Nao cria lado: so responde a uma
+              // reversao confirmada. 'neon' | 'cvd' | 'neon+cvd' | 'off'.
+              climaxFiltro: true,
+              reversao: 'neon+cvd' };
 
   var effortCache = { velas: null, res: null };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
-    chart: null, serie: null, linhas: [], marcadores: [],
+    chart: null, serie: null, ema8: null, ema16: null, linhas: [], marcadores: [],
     teste: null, timer: null, ms: 220, indice: 0
   };
   var el = {};
@@ -218,6 +223,97 @@
     var o = res.osc ? res.osc[i] : 0;
     var clima = o > 0 ? 1 : (o < 0 ? -1 : 0);
     return clima === lado;
+  }
+
+  // SAÍDA POR REVERSÃO: Neon Rainbow (KAMA 100 x DEMA 21) e divergência do
+  // CVD. Não criam lado: só confirmam o contrário e fecham a posição no
+  // extremo da vela. O sinal de cada indicador é +1 (alta) ou -1 (baixa).
+  var neonCache = { velas: null, kama: null, dema: null };
+  var cvdCache = { velas: null, cv: null };
+  function kamaCalc(src, len, fast, slow) {
+    len = len == null ? 10 : len; fast = fast == null ? 2 : fast; slow = slow == null ? 30 : slow;
+    var out = new Array(src.length).fill(null);
+    var fs = 2 / (fast + 1), ss = 2 / (slow + 1), prev = null;
+    for (var i = 0; i < src.length; i++) {
+      if (i < len) continue;
+      var atual = Number(src[i]), antes = Number(src[i - len]);
+      if (!isFinite(atual) || !isFinite(antes)) continue;
+      var ruido = 0, ok = true;
+      for (var j = i - len + 1; j <= i; j++) {
+        var a = Number(src[j]), b = Number(src[j - 1]);
+        if (!isFinite(a) || !isFinite(b)) { ok = false; break; }
+        ruido += Math.abs(a - b);
+      }
+      if (!ok || ruido === 0) continue;
+      var er = Math.abs(atual - antes) / ruido;
+      var sc = Math.pow(er * (fs - ss) + ss, 2);
+      prev = prev === null ? atual : prev + sc * (atual - prev);
+      out[i] = prev;
+    }
+    return out;
+  }
+  function demaCalc(src, len) {
+    var a = ema(src, len);
+    var b = ema(a.map(function (x) { return x == null || !isFinite(x) ? 0 : x; }), len);
+    return a.map(function (x, i) {
+      if (x == null || !isFinite(x)) return null;
+      var bb = b[i];
+      if (bb == null || !isFinite(bb)) return x;
+      return x - (bb - x);
+    });
+  }
+  function neonSeries(v) {
+    if (!neonCache.velas || neonCache.velas !== v) {
+      var cl = v.map(function (x) { return Number(x.close); });
+      neonCache = { velas: v, kama: kamaCalc(cl, 100), dema: demaCalc(cl, 21) };
+    }
+    return neonCache;
+  }
+  function neonDir(i) {
+    var c = neonSeries(S.velas);
+    var k = c.kama[i], d = c.dema[i];
+    if (k == null || d == null || !isFinite(k) || !isFinite(d)) return 0;
+    return k > d ? 1 : -1;
+  }
+  function cvdSeries(v) {
+    if (!cvdCache.velas || cvdCache.velas !== v) {
+      var cv = new Array(v.length);
+      var acc = 0;
+      for (var k = 0; k < v.length; k++) {
+        var delta = (v[k].volume && v[k].taker) ? (v[k].taker * 2 - v[k].volume) : 0;
+        acc += delta;
+        cv[k] = acc;
+      }
+      cvdCache = { velas: v, cv: cv };
+    }
+    return cvdCache.cv;
+  }
+  function cvdDiverg(i) {
+    var v = S.velas, cv = cvdSeries(v);
+    var nJan = 60;
+    if (i < nJan) return 0;
+    var de = i - nJan, meio = de + Math.floor(nJan / 2);
+    var maxP1 = -Infinity, maxP2 = -Infinity, minP1 = Infinity, minP2 = Infinity;
+    var maxC1 = -Infinity, maxC2 = -Infinity, minC1 = Infinity, minC2 = Infinity;
+    for (var j = de; j < i; j++) {
+      var a = j < meio;
+      if (v[j].high > (a ? maxP1 : maxP2)) { if (a) maxP1 = v[j].high; else maxP2 = v[j].high; }
+      if (v[j].low < (a ? minP1 : minP2)) { if (a) minP1 = v[j].low; else minP2 = v[j].low; }
+      if (cv[j] > (a ? maxC1 : maxC2)) { if (a) maxC1 = cv[j]; else maxC2 = cv[j]; }
+      if (cv[j] < (a ? minC1 : minC2)) { if (a) minC1 = cv[j]; else minC2 = cv[j]; }
+    }
+    if (maxP2 > maxP1 && maxC2 < maxC1) return -1;
+    if (minP2 < minP1 && minC2 > minC1) return 1;
+    return 0;
+  }
+  function reversao(i) {
+    if (!CFG.reversao || CFG.reversao === 'off') return 0;
+    var n = neonDir(i), c = cvdDiverg(i);
+    if (CFG.reversao === 'neon') return n;
+    if (CFG.reversao === 'cvd') return c;
+    // 'neon+cvd': basta um dos dois confirmar o lado contrário
+    if (n !== 0) return n;
+    return c;
   }
 
   // ALVO PELO FIBO: mesma régua do painel (perna pelo cruzamento EMA 8x16,
@@ -845,6 +941,7 @@
         // a trava sai no zero e o principal é rearmado no mesmo preço, com o
         // mesmo alvo. É o que faz a venda no topo persistir até o movimento.
         var dist = CFG.alvos === 'atr' ? CFG.alvo * p.risco : (p.unidade || CFG.alvo * p.risco);
+        if (!(dist >= p.risco)) dist = p.risco;
         p.entrada = h.preco;
         p.i = i;
         p.legAberta = true;
@@ -854,6 +951,10 @@
         p.alvo = h.preco + p.lado * dist;
       }
     } else if (p && !abriuAgora) {
+      var rev = reversao(i);
+      if (rev && rev === -p.lado) {
+        fechar(ctx, i, p.lado === 1 ? v.high : v.low, 'reversão');
+      } else {
       var d = p.risco;
       // stop e alvo primeiro: e a ordem conservadora do relatorio
       var stopPego = (p.lado === 1 && v.low <= p.stop) || (p.lado === -1 && v.high >= p.stop);
@@ -872,6 +973,7 @@
       }
       else if (p.lado === 1 && v.high >= p.alvo) fechar(ctx, i, p.alvo, 'alvo');
       else if (p.lado === -1 && v.low <= p.alvo) fechar(ctx, i, p.alvo, 'alvo');
+      }
     }
 
     p = ctx.pos;
@@ -944,6 +1046,8 @@
       handleScroll: false, handleScale: false
     });
     S.serie = S.chart.addCandlestickSeries({ upColor: C.verde, downColor: C.vermelho, borderVisible: false, wickUpColor: C.verde, wickDownColor: C.vermelho });
+    S.ema8 = S.chart.addLineSeries({ color: '#2979FF', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: 'EMA 8' });
+    S.ema16 = S.chart.addLineSeries({ color: '#E91E63', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: 'EMA 16' });
   }
   // Dimensiona o grafico pelo tamanho real da caixa e, se o v4 deixar o
   // conteudo no tamanho antigo, reaplica: era isso que fazia o grafico passar
@@ -989,6 +1093,19 @@
     var ate = ctx ? ctx.i : S.velas.length - 1;
     var de = Math.max(0, ate - 260);
     S.serie.setData(S.velas.slice(de, ate + 1).map(function (x) { return { time: x.time, open: x.open, high: x.high, low: x.low, close: x.close }; }));
+    // EMAs 8 e 16 nas cores do painel
+    if (S.ind && S.ema8 && S.ema16) {
+      var fatia = S.velas.slice(de, ate + 1);
+      var e8 = S.ind.e8, e16 = S.ind.e16;
+      S.ema8.setData(fatia.map(function (x, k) {
+        var i = de + k, v = (e8 && e8[i] != null) ? e8[i] : null;
+        return v == null ? null : { time: x.time, value: v };
+      }).filter(function (x) { return x != null; }));
+      S.ema16.setData(fatia.map(function (x, k) {
+        var i = de + k, v = (e16 && e16[i] != null) ? e16[i] : null;
+        return v == null ? null : { time: x.time, value: v };
+      }).filter(function (x) { return x != null; }));
+    }
     limpar();
     var marcas = [];
     if (ctx) {
@@ -1138,8 +1255,8 @@
     var out = [], vistos = {};
     (l || []).forEach(function (c) {
       var o = Array.isArray(c)
-        ? { time: Number(c[0]), open: Number(c[1]), close: Number(c[2]), high: Number(c[3]), low: Number(c[4]) }
-        : { time: Number(c.time), open: Number(c.open), close: Number(c.close), high: Number(c.high), low: Number(c.low) };
+        ? { time: Number(c[0]), open: Number(c[1]), close: Number(c[2]), high: Number(c[3]), low: Number(c[4]), volume: +c[5], taker: +c[9] }
+        : { time: Number(c.time), open: Number(c.open), close: Number(c.close), high: Number(c.high), low: Number(c.low), volume: +(c.volume || c[5] || 0), taker: +(c.taker || c[9] || 0) };
       if (o.time > 1e11) o.time = Math.floor(o.time / 1000);
       if (!isFinite(o.time) || !isFinite(o.close) || o.high < o.low) return;
       if (vistos[o.time]) return;
@@ -1408,8 +1525,8 @@
     var bv = card.querySelector('#rc-abrir-vivo');
     if (bv) bv.addEventListener('click', function () { var b = document.querySelector('.vx-aba[data-aba="robo-vivo-card"]'); if (b) b.click(); });
     el.ms.addEventListener('change', function () { S.ms = Number(el.ms.value); if (S.timer) { parar(); tocar(); } });
-    el.ativo.addEventListener('change', function () { CFG.ativo = el.ativo.value; reiniciar(); });
-    el.tf.addEventListener('change', function () { CFG.tf = el.tf.value; reiniciar(); });
+    el.ativo.addEventListener('change', function () { CFG.ativo = el.ativo.value; preparar(); });
+    el.tf.addEventListener('change', function () { CFG.tf = el.tf.value; preparar(); });
     el.lote.addEventListener('change', function () { CFG.lote = Number(el.lote.value); });
   }
 
