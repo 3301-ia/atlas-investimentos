@@ -32,8 +32,8 @@
   // contrato se anula; quem paga o movimento é a principal). Antes o 0 era
   // sentinela de "sem stop" e o zero a zero não dava para ser testado.
   // corte > 0: stop a tantos R do nível, acima (compra) ou abaixo (venda).
-  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75, limiar: 0.6, rearmes: 4,
-              sinal: 'ciclos', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '',
+  var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75, limiar: 0.5, rearmes: 4,
+              sinal: 'emasmtf', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '',
               // 'contraria' = cada trava é uma posição de lado oposto (relatório de
               // 20/11). 'parcial' = a trava encerra parte da principal no nível, sem
               // posição contrária e sem stop/alvo próprio (o mecanismo que o dono descreve).
