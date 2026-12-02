@@ -4364,14 +4364,13 @@ function calcEffortOscillator(candlesArr) {
     osc[i] = val;
 
     const climax = Math.abs(val) >= multClimax;
-    const absorp = eff >= 1.8 && res <= 0.8;
+    // Absorção (eff alto + res baixo) foi medida e NÃO funciona como sinal
+    // em nenhum timeframe (0-4 ciclos, líquido negativo). Removida.
     isClimax[i] = climax ? 1 : 0;
-    isAbsorption[i] = absorp ? 1 : 0;
+    isAbsorption[i] = 0;
 
     if (climax) {
       colors[i] = '#E91E63'; // Rosa Choque (Clímax)
-    } else if (absorp) {
-      colors[i] = '#FFEB3B'; // Amarelo Ouro (Absorção Oculta)
     } else if (val > 0) {
       colors[i] = '#00E676'; // Verde Neon (Impulso Comprador)
     } else {

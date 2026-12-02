@@ -220,6 +220,13 @@ const desvioMovel = (a, n, med) => a.map((_, i) => {
 });
 const deltaMedia = mediaMovel(delta, 20), deltaDesvio = desvioMovel(delta, 20, deltaMedia);
 
+/* ── EFFORT OSCILLATOR (o real do painel): eff = volume/volMa20, res = range/atr14,
+   osc = dir*eff*res. Clímax quando |osc|>=mult; absorção quando eff>=a && res<=b. ── */
+const volMa20 = mediaMovel(velas.map(c => c.volume || 0), 20);
+const effArr = velas.map((c, i) => (volMa20[i] && volMa20[i] > 0) ? (c.volume || 0) / volMa20[i] : 1);
+const resArr = velas.map((c, i) => (atr14[i] && atr14[i] > 0) ? (c.high - c.low) / atr14[i] : 1);
+const oscArr = velas.map((c, i) => (c.close >= c.open ? 1 : -1) * effArr[i] * resArr[i]);
+
 let dirImperial = null;
 try {
   const mod = await import(pathToFileURL(resolve(RAIZ, 'atlas-ui/core/imperial.js')).href);
@@ -257,6 +264,16 @@ const votos = [
     const delta = (v.taker * 2 - v.volume) / v.volume;
     return delta > 0.05 ? 1 : delta < -0.05 ? -1 : 0;
   }],
+  ['Effort Osc — Clímax |osc|>=2.0', i => Math.abs(oscArr[i]) >= 2.0 ? (oscArr[i] > 0 ? 1 : -1) : 0],
+  ['Effort Osc — Clímax |osc|>=2.5', i => Math.abs(oscArr[i]) >= 2.5 ? (oscArr[i] > 0 ? 1 : -1) : 0],
+  ['Effort Osc — Clímax |osc|>=3.0', i => Math.abs(oscArr[i]) >= 3.0 ? (oscArr[i] > 0 ? 1 : -1) : 0],
+  ['Effort Osc — Clímax |osc|>=3.5', i => Math.abs(oscArr[i]) >= 3.5 ? (oscArr[i] > 0 ? 1 : -1) : 0],
+  ['Effort Osc — Clímax |osc|>=4.0', i => Math.abs(oscArr[i]) >= 4.0 ? (oscArr[i] > 0 ? 1 : -1) : 0],
+  ['Effort Osc — Direção (osc>0)', i => oscArr[i] > 0 ? 1 : oscArr[i] < 0 ? -1 : 0],
+  ['Effort Osc — Absorção eff>=1.5 res<=0.8', i => (effArr[i] >= 1.5 && resArr[i] <= 0.8) ? (velas[i].close >= velas[i].open ? -1 : 1) : 0],
+  ['Effort Osc — Absorção eff>=1.8 res<=0.8', i => (effArr[i] >= 1.8 && resArr[i] <= 0.8) ? (velas[i].close >= velas[i].open ? -1 : 1) : 0],
+  ['Effort Osc — Absorção eff>=2.0 res<=0.8', i => (effArr[i] >= 2.0 && resArr[i] <= 0.8) ? (velas[i].close >= velas[i].open ? -1 : 1) : 0],
+  ['Effort Osc — Absorção eff>=1.8 res<=0.6', i => (effArr[i] >= 1.8 && resArr[i] <= 0.6) ? (velas[i].close >= velas[i].open ? -1 : 1) : 0],
   ['ADX >= 20 com lado do DI', i => {
     const a = ind.adx ? ind.adx[i] : null;
     if (a == null || a < 20) return 0;
@@ -265,6 +282,26 @@ const votos = [
   ['CVD institucional (inclinação de 20 velas)', i => {
     if (i < 20 || !velas[i].volume) return 0;
     const d = cvd[i] - cvd[i - 20];
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  }],
+  ['CVD inclinação 10v', i => {
+    if (i < 10 || !velas[i].volume) return 0;
+    const d = cvd[i] - cvd[i - 10];
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  }],
+  ['CVD inclinação 30v', i => {
+    if (i < 30 || !velas[i].volume) return 0;
+    const d = cvd[i] - cvd[i - 30];
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  }],
+  ['CVD inclinação 40v', i => {
+    if (i < 40 || !velas[i].volume) return 0;
+    const d = cvd[i] - cvd[i - 40];
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  }],
+  ['CVD inclinação 60v', i => {
+    if (i < 60 || !velas[i].volume) return 0;
+    const d = cvd[i] - cvd[i - 60];
     return d > 0 ? 1 : d < 0 ? -1 : 0;
   }],
   ['CVD divergência (preço x fluxo, 60 velas)', i => {
