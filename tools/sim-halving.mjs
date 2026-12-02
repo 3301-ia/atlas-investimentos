@@ -36,6 +36,8 @@ const FATOR = process.env.FATOR ? Number(process.env.FATOR) : null;
 // (mesmo | degrau | atual). Sem a variável, o nível vale uma vez.
 const REARME = process.env.REARME ? Number(process.env.REARME) : null;
 const REARME_MODO = process.env.REARME_MODO || null;
+// PROTEGE=X: leva a trava ao zero a zero depois de X R de lucro (stop movel)
+const PROTEGE = process.env.PROTEGE ? Number(process.env.PROTEGE) : null;
 const HALVING = Date.UTC(2024, 3, 20) / 1000;   // 20/04/2024 00:00 UTC
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -130,6 +132,7 @@ Object.assign(R.config, CFG);
 if (FATOR != null) R.config.fator = FATOR;
 if (REARME != null) R.config.rearmarTravas = REARME;
 if (REARME_MODO) R.config.rearmeModo = REARME_MODO;
+if (PROTEGE != null) R.config.protegeDepois = PROTEGE;
 
 const todas = await pagina(TF, HALVING);
 const velas = todas.filter(c => c.time >= HALVING);

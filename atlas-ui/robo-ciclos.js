@@ -45,7 +45,10 @@
               // em todos os tempos — 15m +301,47 contra +195,51; 1h +2.202,80
               // contra +1.848,51; 4h +1.569,91 contra +1.472,83. O limite 6 já
               // entrega o ganho (3 = +289,63 e 12 = +302,54 no 15m).
-              rearmarTravas: 6, rearmeModo: 'mesmo' };
+              rearmarTravas: 6, rearmeModo: 'mesmo',
+              // protegeDepois: leva a trava ao zero a zero só depois de X R de
+              // lucro (0 = nunca; o corte fica onde está).
+              protegeDepois: 0 };
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -858,6 +861,14 @@
         } else {
           if (v.high >= t.alvo) { t.resultado = (t.alvo - t.preco) * t.tamanho; t.estado = 'alvo'; t.saida = i; p.pnlTravas += t.resultado; }
           else if (t.corte != null && v.low <= t.corte) { t.resultado = (t.corte - t.preco) * t.tamanho; t.estado = 'corte'; t.saida = i; p.pnlTravas += t.resultado; anulou = true; }
+        }
+        // STOP MÓVEL: depois de X R de lucro a perna vai para o zero a zero.
+        // É o breakeven "depois de X pips" do dono: o stop inicial (1R, por
+        // exemplo) segura o ruído, e só quando a perna já pagou X R o zero a
+        // zero assume. Sem isto, o stop é fixo do começo ao fim.
+        if (!anulou && CFG.protegeDepois > 0 && t.corte != null && t.corte !== t.preco) {
+          var gatilho = t.preco - p.lado * CFG.protegeDepois * d2;
+          if ((p.lado === 1 && v.low <= gatilho) || (p.lado === -1 && v.high >= gatilho)) t.corte = t.preco;
         }
         // anulou no zero: a perna volta para o livro, conforme CFG.rearmeModo
         if (anulou) rearmarTrava(p, t, d2, v.close);
