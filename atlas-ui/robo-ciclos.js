@@ -60,6 +60,14 @@
               // CAMADA 2: filtro de qualidade (confluência real). Bloqueia entrada quando
               // DI/ADX/CVD/Confluência contradizem o lado. Medido no relatório.
               confluenciaFiltro: true,
+              // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
+              modo: 'simples',            // 'simples' | 'grid'
+              gridMaxOrdens: 4,
+              gridStepAtr: 0.8,
+              gridLotMult: 1.3,
+              gridTpAtrMul: 1.2,
+              gridMaxSlAtr: 3.8,
+              useRevTp: true,
               reversao: 'neon+cvd' };
 
   var effortCache = { velas: null, res: null };
@@ -111,6 +119,29 @@
     }
     return o;
   }
+  // RevRSI: preço no qual o RSI atinge o nível alvo (70 compra / 30 venda).
+  // Fórmula reversa do RSI de Wilder. Usado como teto/piso de saída no Grid.
+  function revRsiCalc(cl, alvoRsi, len) {
+    len = len || 14;
+    var n = cl.length;
+    var out = new Array(n).fill(null);
+    // RMA do up/down
+    var avgUp = 0, avgDn = 0, init = false, cnt = 0;
+    for (var i = 1; i < n; i++) {
+      var up = Math.max(cl[i] - cl[i - 1], 0);
+      var dn = Math.max(cl[i - 1] - cl[i], 0);
+      if (!init) {
+        avgUp += up; avgDn += dn; cnt++;
+        if (cnt >= len) { avgUp /= len; avgDn /= len; init = true; }
+        continue;
+      }
+      avgUp = (avgUp * (len - 1) + up) / len;
+      avgDn = (avgDn * (len - 1) + dn) / len;
+      var x = (len - 1) * (avgDn * alvoRsi / (100 - alvoRsi) - avgUp);
+      out[i] = x >= 0 ? cl[i] + x : cl[i] + x * (100 - alvoRsi) / alvoRsi;
+    }
+    return out;
+  }
   function indicadores(v) {
     var cl = v.map(function (x) { return x.close; });
     var e55 = ema(cl, 55), m56 = smaCalc(cl, 56), m89 = smaCalc(cl, 89), e98 = ema(cl, 98), e200 = ema(cl, 200);
@@ -139,6 +170,9 @@
       estrutura: estruturaCalc(v, 20),
       // CVD institucional (inclinação de 60 velas) — lado do fluxo
       cvd: cvd,
+      // RevRSI 70/30 — preço projetado onde RSI chega em 70 (compra) / 30 (venda)
+      revRsi70: revRsiCalc(cl, 70, 14),
+      revRsi30: revRsiCalc(cl, 30, 14),
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -946,7 +980,109 @@
              ciclos: c.ciclos.length, janelasDe15d: janelas, historia: historia };
   }
 
+  function fecharGrid(ctx, i, preco, motivo) {
+    var p = ctx.pos;
+    if (!p || !p.layers || !p.layers.length) return;
+    var totalSize = p.totalSize || 0;
+    var avgPrice = p.avgPrice || p.layers[0].entrada;
+    var pnl = 0;
+    p.layers.forEach(function (l) {
+      pnl += (preco - l.entrada) * p.lado * l.tamanho;
+    });
+    var q = { lado: p.lado === 1 ? 'compra' : 'venda', entrada: avgPrice, precoSaida: preco,
+      tamanho: totalSize, total: pnl, risco: p.risco, saida: i, lista: [], reentradas: 0,
+      motivo: motivo };
+    ctx.ciclos.push(q);
+    ctx.pos = null;
+    ctx.marcadores.push({ i: i, preco: preco, lado: p.lado, tipo: motivo });
+  }
+
+  function passoGrid(mudo) {
+    var ctx = S.teste;
+    if (!ctx) return false;
+    if (ctx.i >= S.velas.length - 1) { parar(); return false; }
+    ctx.i++;
+    var i = ctx.i, v = S.velas[i], p = ctx.pos;
+    var atr = (S.ind.atr && S.ind.atr[i]) || v.close * 0.01;
+
+    // ENTRADA INICIAL (camada 1)
+    if (!p) {
+      var s = sinalEm(i);
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s)) {
+        var ent = v.close;
+        var risco = CFG.stop * atr;
+        var layer = { entrada: ent, tamanho: CFG.lote, i: i };
+        ctx.pos = {
+          lado: s, i: i, entrada: ent, risco: risco, tamanho: CFG.lote,
+          layers: [layer], totalSize: CFG.lote, avgPrice: ent,
+          lastEntry: ent, layerCount: 1,
+          stop: ent - s * risco * CFG.gridMaxSlAtr,
+          alvoBase: ent + s * CFG.gridTpAtrMul * risco,
+          revRsi: s === 1 ? (S.ind.revRsi70 ? S.ind.revRsi70[i] : null) : (S.ind.revRsi30 ? S.ind.revRsi30[i] : null)
+        };
+        return true;
+      }
+      return true;
+    }
+
+    // ESCALONAMENTO (camadas 2-4): recuo de step_atr * ATR da última entrada
+    if (p.layerCount < CFG.gridMaxOrdens) {
+      var pullback = p.lado === 1
+        ? (p.lastEntry - v.low) / atr
+        : (v.high - p.lastEntry) / atr;
+      // precisa mostrar absorção (volume delta no sentido da operação)
+      var volDelta = 0;
+      if (v.volume && v.taker) volDelta = (v.taker * 2 - v.volume) / v.volume;
+      var absorcao = p.lado === 1 ? volDelta > 0 : volDelta < 0;
+      if (pullback >= CFG.gridStepAtr && absorcao) {
+        var scaledQty = CFG.lote * Math.pow(CFG.gridLotMult, p.layerCount);
+        var ent2 = v.close;
+        p.layers.push({ entrada: ent2, tamanho: scaledQty, i: i });
+        p.totalSize += scaledQty;
+        // recalcular preço médio
+        var sum = 0;
+        p.layers.forEach(function (l) { sum += l.entrada * l.tamanho; });
+        p.avgPrice = sum / p.totalSize;
+        p.lastEntry = ent2;
+        p.layerCount++;
+        p.stop = p.avgPrice - p.lado * p.risco * CFG.gridMaxSlAtr;
+      }
+    }
+
+    // SAÍDA COLETIVA
+    var avgP = p.avgPrice;
+    var tp = p.lado === 1
+      ? avgP + CFG.gridTpAtrMul * p.risco
+      : avgP - CFG.gridTpAtrMul * p.risco;
+    // cap pelo RevRSI 70/30
+    if (CFG.useRevTp && p.revRsi != null) {
+      tp = p.lado === 1 ? Math.min(tp, p.revRsi) : Math.max(tp, p.revRsi);
+    }
+    var sl = p.lado === 1
+      ? avgP - CFG.gridMaxSlAtr * p.risco
+      : avgP + CFG.gridMaxSlAtr * p.risco;
+
+    var saiu = false;
+    if (p.lado === 1) {
+      if (v.low <= sl) { fecharGrid(ctx, i, sl, 'stop global'); saiu = true; }
+      else if (v.high >= tp) { fecharGrid(ctx, i, tp, 'alvo cesta'); saiu = true; }
+    } else {
+      if (v.high >= sl) { fecharGrid(ctx, i, sl, 'stop global'); saiu = true; }
+      else if (v.low <= tp) { fecharGrid(ctx, i, tp, 'alvo cesta'); saiu = true; }
+    }
+    // reversão também fecha
+    if (!saiu) {
+      var rev = reversao(i);
+      if (rev && rev === -p.lado) {
+        fecharGrid(ctx, i, p.lado === 1 ? v.high : v.low, 'reversão');
+        saiu = true;
+      }
+    }
+    return true;
+  }
+
   function passo(mudo) {
+    if (CFG.modo === 'grid') return passoGrid(mudo);
     var ctx = S.teste;
     if (!ctx) return false;
     if (ctx.i >= S.velas.length - 1) { parar(); return false; }
