@@ -1,0 +1,12 @@
+{
+  "name": "atlas-telegram-bridge",
+  "version": "1.0.0",
+  "description": "Ponte de alertas Telegram para o ATLAS: recebe webhooks do TradingView e do robô de papel, envia para Telegram e expõe config editável por comandos do bot.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {}
+}

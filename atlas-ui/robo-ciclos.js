@@ -72,6 +72,9 @@
               matrix200Filtro: true,
               // Quantum Tri-TF (Vectra Quantum): Stoch-RSI multi-TF + CVD normalizado + triângulo temporal
               quantumFiltro: true,
+              // Telegram bridge: alertas de entrada/fechamento e sync de config.
+              telegramBridgeUrl: 'http://127.0.0.1:8799',
+              telegramAlerts: false,
               // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
               modo: 'simples',            // 'simples' | 'grid'
               gridMaxOrdens: 4,
@@ -83,6 +86,31 @@
               reversao: 'neon+cvd' };
 
   var effortCache = { velas: null, res: null };
+
+  // Telegram bridge: envio de alertas (entrada/fechamento) e sync de config.
+  function tgUrl() { return (CFG.telegramBridgeUrl || '').replace(/\/$/, ''); }
+  function tgAlert(payload) {
+    if (!CFG.telegramAlerts) return;
+    var url = tgUrl();
+    if (!url) return;
+    try {
+      fetch(url + '/alert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ symbol: CFG.ativo, tf: CFG.tf }, payload))
+      }).catch(function (e) { console.warn('[tg] alerta falhou:', e && e.message); });
+    } catch (e) { console.warn('[tg] alerta erro:', e && e.message); }
+  }
+  function tgSyncConfig() {
+    var url = tgUrl();
+    if (!url) return;
+    fetch(url + '/config').then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.ok && j.config) {
+        Object.keys(j.config).forEach(function (k) { if (k in CFG) CFG[k] = j.config[k]; });
+        console.log('[tg] config sincronizada');
+      }
+    }).catch(function (e) { console.warn('[tg] sync falhou:', e && e.message); });
+  }
 
   var S = {
     velas: [], ind: null, dir: null, motor: null,
@@ -1065,6 +1093,7 @@
       // livro-caixa do ciclo: pernas já encerradas + a perna que está aberta
       legAberta: true, realizado: 0, reentradas: 0
     };
+    tgAlert({ type: 'entry', side: lado, price: ent, gradient: 'EMA ' + (lado === 1 ? '8>16' : '8<16') });
   }
 
   // Cria uma perna da escada no preço do nível. 'parcial' realiza parte da
@@ -1137,6 +1166,7 @@
     });
     ctx.equity += total;
     ctx.pos = null;
+    tgAlert({ type: 'close', side: p.lado, entry: p.entrada, exit: preco, motivo: motivo, total: total, r: total / (p.risco * p.tamanho) });
   }
 
   // DIAGNÓSTICO DAS SAÍDAS: para cada ciclo fechado, olha as velas seguintes e
@@ -2000,6 +2030,11 @@
       '.rc-pill.parcial{background:#eaf0fd;color:#2962ff}',
       '.rc-vivo-linha{font-size:10px;color:' + C.fraco + ';margin:0 0 8px;font-variant-numeric:tabular-nums}',
       '.rc-vivo-linha b{color:' + C.vermelho + ';letter-spacing:.5px}',
+      '.rc-tg{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:10px;flex-wrap:wrap}',
+      '.rc-tg input[type=text]{flex:1;min-width:180px;padding:3px 6px;border:1px solid ' + C.linha + ';border-radius:6px;font-size:10px}',
+      '.rc-tg label{display:flex;align-items:center;gap:4px}',
+      '.rc-btn-sm{padding:2px 8px;font-size:10px}',
+      '.rc-tg-st{color:' + C.azul + ';font-size:10px}',
       '.rc-aviso{font-size:9.5px;color:' + C.fraco + ';line-height:1.45;margin-top:7px}'
     ].join('\n');
     document.head.appendChild(s);
@@ -2030,6 +2065,7 @@
       ' <button type="button" class="rc-btn" id="rc-abrir-vivo">abrir ao vivo ›</button>',
       '</div>',
       '<div class="rc-vivo-linha" id="rc-vivo-linha">modo ao vivo desligado</div>',
+      '<div class="rc-tg"><label><input type="checkbox" id="rc-tg-on"> alertas Telegram</label><input type="text" id="rc-tg-url" class="rc-tg-url" placeholder="http://127.0.0.1:8799"><button type="button" class="rc-btn rc-btn-sm" id="rc-tg-sync">sync config</button><span id="rc-tg-st" class="rc-tg-st"></span></div>',
       '<div class="rc-grid">',
       ' <div class="rc-bloco"><h4>Operação em papel · vela por vela</h4><div class="rc-graf" id="rc-graf"></div></div>',
       ' <div class="rc-bloco"><h4>Conta do teste</h4><div class="rc-kv" id="rc-estado"></div>',
@@ -2099,6 +2135,10 @@
     el.graf = card.querySelector('#rc-graf'); el.estado = card.querySelector('#rc-estado');
     el.disparo = card.querySelector('#rc-disparo'); el.livro = card.querySelector('#rc-livro');
     el.aviso = card.querySelector('#rc-aviso');
+    el.tgOn = card.querySelector('#rc-tg-on'); el.tgUrl = card.querySelector('#rc-tg-url'); el.tgSync = card.querySelector('#rc-tg-sync'); el.tgSt = card.querySelector('#rc-tg-st');
+    if (el.tgOn) { el.tgOn.checked = !!CFG.telegramAlerts; el.tgOn.addEventListener('change', function () { CFG.telegramAlerts = el.tgOn.checked; }); }
+    if (el.tgUrl) { el.tgUrl.value = CFG.telegramBridgeUrl || ''; el.tgUrl.addEventListener('change', function () { CFG.telegramBridgeUrl = el.tgUrl.value.trim(); tgSyncConfig(); }); }
+    if (el.tgSync) { el.tgSync.addEventListener('click', function () { CFG.telegramBridgeUrl = (el.tgUrl && el.tgUrl.value.trim()) || CFG.telegramBridgeUrl; tgSyncConfig(); if (el.tgSt) el.tgSt.textContent = 'sync...'; setTimeout(function () { if (el.tgSt) el.tgSt.textContent = ''; }, 1500); }); }
     // API curta para conferir o gráfico de fora (tamanho e redesenho)
     window.AtlasRoboCiclos = { desenhar: desenhar, ajustar: ajustarGrafico };
 
@@ -2116,7 +2156,7 @@
     el.lote.addEventListener('change', function () { CFG.lote = Number(el.lote.value); });
   }
 
-  function iniciar() { if (!document.getElementById('robo-ciclos-card')) montar(); }
+  function iniciar() { if (!document.getElementById('robo-ciclos-card')) montar(); try { tgSyncConfig(); } catch (e) {} }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else setTimeout(iniciar, 60);
 
