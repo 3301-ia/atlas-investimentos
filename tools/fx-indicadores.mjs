@@ -25,6 +25,7 @@ import { ema, sma, rsi, ribbon, ribbonAlinhamento, kama } from '../atlas-ui/core
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HALVING = Date.UTC(2024, 3, 20) / 1000;
 const TF = process.argv[2] || '15m';
+const SYM = (process.argv[3] || 'BTCUSDT').toUpperCase();
 const LIMIAR = { '15m': 0.5, '1h': 0.6, '4h': 0.7 }[TF] || 0.6;
 
 /* ── DOM falso para o motor carregar fora do navegador ─────────────────── */
@@ -58,8 +59,8 @@ const normaliza = lista => lista.map(c => Array.isArray(c)
 
 async function paginaRede(tf, desde) {
   const fontes = [
-    t => `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${tf}&limit=1000&startTime=${t * 1000}`,
-    t => `https://vectra-velas.onrender.com/binance?p=%2Ffapi%2Fv1%2Fklines&symbol=BTCUSDT&interval=${tf}&limit=1000&startTime=${t * 1000}`
+    t => `https://fapi.binance.com/fapi/v1/klines?symbol=${SYM}&interval=${tf}&limit=1000&startTime=${t * 1000}`,
+    t => `https://vectra-velas.onrender.com/binance?p=%2Ffapi%2Fv1%2Fklines&symbol=${SYM}&interval=${tf}&limit=1000&startTime=${t * 1000}`
   ];
   for (const url of fontes) {
     try {
@@ -86,7 +87,7 @@ async function paginaRede(tf, desde) {
 
 // cache próprio: os outros testes não guardam volume nem agressão
 async function pagina(tf, desde) {
-  const arquivo = join(tmpdir(), `vectra-fx-${tf}-${desde}.json`);
+  const arquivo = join(tmpdir(), `vectra-fx-${SYM}-${tf}-${desde}.json`);
   try {
     const salvo = JSON.parse(await readFile(arquivo, 'utf8'));
     if (Array.isArray(salvo) && salvo.length) return salvo;
@@ -98,8 +99,9 @@ async function pagina(tf, desde) {
 
 const cache = new Map();
 win.fetchCandles = async (sym, tf, alvo) => {
-  if (!cache.has(tf)) cache.set(tf, await pagina(tf, HALVING));
-  const l = cache.get(tf);
+  const key = `${sym}-${tf}`;
+  if (!cache.has(key)) cache.set(key, await pagina(tf, HALVING));
+  const l = cache.get(key);
   return l.slice(Math.max(0, l.length - (alvo || 1500)));
 };
 
@@ -174,7 +176,7 @@ new Function('window', 'document', 'localStorage', 'LightweightCharts', 'fetch',
 const R = win.RoboCiclos;
 await new Promise(r => setTimeout(r, 150));
 Object.assign(R.config, {
-  ativo: 'BTCUSDT', tf: TF, alvos: 'atr', filtro: 'base', hedge: 'auto', sinal: 'emasmtf',
+  ativo: SYM, tf: TF, alvos: 'atr', filtro: 'base', hedge: 'auto', sinal: 'emasmtf',
   lote: 0.01, rearmes: 4, limiar: LIMIAR, alvoTrava: 0.75, corte: 0
 });
 
