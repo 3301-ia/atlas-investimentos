@@ -1,0 +1,1165 @@
+// This work is licensed under a Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0) https://creativecommons.org/licenses/by-nc-sa/4.0/
+// © LuxAlgo (Universal Signal Backtester) — fundido com ATLAS v10.0
+
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════
+// ATLAS v11 + Universal Signal Backtester
+//
+// Fusao de dois scripts em um unico indicador:
+//   A) ATLAS v10.0  — feixe de medias, Fibonacci 24 niveis, MTF Score,
+//                     StochRSI local/H1, painel de analise, risco Deriv.
+//   B) LuxAlgo Universal Signal Backtester — simulacao de TP1/2/3 + SL1/2/3,
+//                     dashboard de metricas, heatmap por hora/dia/mes.
+//
+// A integracao real (nao so concatenacao):
+//   • Novo Source Mode "ATLAS Confluence" — o backtester passa a testar o
+//     proprio sinal do ATLAS (cruzamento EMA8x16 + feixe alinhado + MTF Score).
+//   • Novo Predefined Cross "8/16 EMA Cross (ATLAS)".
+//   • O ATR do filtro de choppiness reusa o ATR(14) ja calculado pelo ATLAS.
+//   • Paineis em posicoes padrao diferentes para nao se sobreporem.
+// ═══════════════════════════════════════════════════════════════════════════
+indicator(title = "ATLAS v11 + Universal Signal Backtester", shorttitle = "ATLAS v11 + Backtester", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Inputs — ATLAS
+//---------------------------------------------------------------------------------------------------------------------{
+grpMA   = "ATLAS · Medias"
+showMA  = input.bool(true,  "Mostrar feixe de medias",       group = grpMA)
+
+grpFib  = "ATLAS · Fibonacci (24 niveis)"
+showFib = input.bool(true,  "Mostrar Fibonacci",             group = grpFib)
+fibMode = input.string("Automatico", "Ancoragem", options = ["Automatico", "Manual"], group = grpFib)
+manualStart = input.time(timestamp("01 Jan 2026 00:00 +0000"), "Ancora manual: inicio", group = grpFib)
+manualEnd   = input.time(timestamp("01 Feb 2026 00:00 +0000"), "Ancora manual: fim",    group = grpFib)
+pivotLen    = input.int(12, "Sensibilidade do swing (auto)", minval = 3, maxval = 50, group = grpFib,
+     tooltip = "Quantas velas de cada lado definem um topo/fundo. Maior = pega so movimentos grandes.")
+showFibLbl  = input.bool(true, "Rotulos dos niveis", group = grpFib)
+maxFibLvl   = input.float(11.101, "Nivel maximo a desenhar", options = [1.0, 1.618, 2.444, 4.666, 8.444, 11.101], group = grpFib,
+     tooltip = "Niveis muito altos esticam a escala do grafico. Limite aqui se atrapalhar.")
+
+grpOsc  = "ATLAS · StochRSI"
+rsiLen   = input.int(14, "RSI length",   group = grpOsc)
+stochLen = input.int(14, "Stoch length", group = grpOsc)
+kSmooth  = input.int(3,  "K smooth",     group = grpOsc)
+dSmooth  = input.int(3,  "D smooth",     group = grpOsc)
+obLvl    = input.int(80, "Sobrecomprado", group = grpOsc)
+osLvl    = input.int(20, "Sobrevendido",  group = grpOsc)
+
+grpTbl  = "ATLAS · Painel"
+showTbl = input.bool(true, "Mostrar painel de analise", group = grpTbl)
+tblPos  = input.string("Superior direito", "Posicao", options = ["Superior direito", "Superior esquerdo", "Inferior direito", "Inferior esquerdo"], group = grpTbl)
+tblSize = input.string("Completo", "Detalhamento", options = ["Completo", "Compacto"], group = grpTbl)
+
+grpRisk = "ATLAS · Risco Deriv"
+stakeUsd = input.float(2.0,   "Stake (USD)",   minval = 0.1, group = grpRisk)
+multip   = input.int(100,     "Multiplicador", minval = 1,   group = grpRisk)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Inputs — Backtester
+//---------------------------------------------------------------------------------------------------------------------{
+sourceMode      = input.string("ATLAS Confluence", "Source Mode", options = ["ATLAS Confluence", "Predefined Crosses", "External Sources (Crossovers)", "External Signals (Triggers)"], group = "BT · Source Settings")
+
+atlasMinScore   = input.int(2, "ATLAS: MTF Score minimo", minval = 0, maxval = 4, group = "BT · Source Settings", tooltip = "Usado se Source Mode = ATLAS Confluence. Quantos timeframes (M5/H1/H4/D1) precisam concordar.")
+atlasNeedAlign  = input.bool(true, "ATLAS: exigir feixe alinhado", group = "BT · Source Settings", tooltip = "Se ligado, so aceita o cruzamento quando EMA 8>16>55>98>200 (ou o inverso).")
+
+predefCross     = input.string("8/16 EMA Cross (ATLAS)", "Predefined Cross", options = ["8/16 EMA Cross (ATLAS)", "9/21 EMA Cross", "12/26 EMA Cross", "Golden/Death Cross (50/200 SMA)"], tooltip = "Used if Source Mode is Predefined Crosses.", group = "BT · Source Settings")
+
+fastSource      = input.source(close, "External Fast Source", tooltip = "Only used if Source Mode is External Sources (Crossovers).", group = "BT · Source Settings")
+slowSource      = input.source(open,  "External Slow Source", tooltip = "Only used if Source Mode is External Sources (Crossovers).", group = "BT · Source Settings")
+
+extLongSignal   = input.source(close, "External Long Signal", tooltip = "Only used if Source Mode is External Signals (Triggers).", group = "BT · Source Settings")
+extShortSignal  = input.source(close, "External Short Signal", tooltip = "Only used if Source Mode is External Signals (Triggers).", group = "BT · Source Settings")
+signalLogic     = input.string("Not NA (Plotshape/Markers)", "External Signal Logic", options = ["Not NA (Plotshape/Markers)", "Crosses Over 0", "Crosses Under 0", "Value Changes", "Greater Than 0", "Less Than 0"], tooltip = "How should the script interpret the external signal?", group = "BT · Source Settings")
+
+tradeDirection  = input.string("Both", "Trade Direction", options = ["Both", "Long Only", "Short Only"], group = "BT · Source Settings")
+
+useAtrFilter    = input.bool(false, "Use ATR Choppiness Filter", group = "BT · Filters", tooltip = "Ignores signals when volatility (ATR) is below its average, helping to avoid choppy clustering.")
+atrFilterLen    = input.int(50, "ATR Smoothing Length", group = "BT · Filters")
+
+distType        = input.string("ATR", "Distance Type", options = ["ATR", "Ticks", "Points/Fiat"], group = "BT · Target Settings")
+atrLen          = input.int(14, "ATR Length", tooltip = "Only used if Distance Type is ATR", group = "BT · Target Settings")
+
+useTp1          = input.bool(true, "Take Profit 1", inline="tp1", group = "BT · Take Profit")
+tp1Val          = input.float(1.0, "", inline="tp1", group = "BT · Take Profit", step=0.5)
+useTp2          = input.bool(true, "Take Profit 2", inline="tp2", group = "BT · Take Profit")
+tp2Val          = input.float(2.0, "", inline="tp2", group = "BT · Take Profit", step=0.5)
+useTp3          = input.bool(true, "Take Profit 3", inline="tp3", group = "BT · Take Profit")
+tp3Val          = input.float(3.0, "", inline="tp3", group = "BT · Take Profit", step=0.5)
+
+useSl1          = input.bool(true, "Stop Loss 1", inline="sl1", group = "BT · Stop Loss")
+sl1Val          = input.float(1.5, "", inline="sl1", group = "BT · Stop Loss", step=0.5)
+useSl2          = input.bool(true, "Stop Loss 2", inline="sl2", group = "BT · Stop Loss")
+sl2Val          = input.float(2.5, "", inline="sl2", group = "BT · Stop Loss", step=0.5)
+useSl3          = input.bool(true, "Stop Loss 3", inline="sl3", group = "BT · Stop Loss")
+sl3Val          = input.float(3.5, "", inline="sl3", group = "BT · Stop Loss", step=0.5)
+
+showDash        = input.bool(true, "Show Dashboard", group = "BT · Dashboard")
+dashPos         = input.string("Bottom Left", "Dashboard Position", options = ["Top Right", "Bottom Right", "Bottom Left"], group = "BT · Dashboard")
+dashSize        = input.string("Small", "Dashboard Size", options = ["Tiny", "Small", "Normal", "Large"], group = "BT · Dashboard")
+heatmapPeriod   = input.string("Days of Week", "Heatmap Period", options = ["Days of Week", "Months"], group = "BT · Dashboard")
+suggestMetric   = input.string("Hit Rate", "Suggested TP Metric", options = ["Hit Rate", "Expected Profit", "Total Profit", "Risk/Reward"], group = "BT · Dashboard")
+
+showBtRibbon    = input.bool(false, "Mostrar ribbon do backtester", group = "BT · Visuals", tooltip = "Desligado por padrao porque o feixe do ATLAS ja ocupa o grafico. So aparece em Predefined Crosses.")
+useCandleColor  = input.bool(false, "Gradient Candle Coloring", group = "BT · Visuals")
+
+useCosts        = input.bool(false, "Simulate Spread & Commission", group = "BT · Costs")
+costProfile     = input.string("Manual", "Cost Profile", options = ["Manual", "Forex (Avg)", "Crypto (Tier 1)", "Stocks (US)"], group = "BT · Costs")
+manualSpread    = input.float(1.0, "Manual Spread (Ticks)", group = "BT · Costs", tooltip = "Spread applied per round trip in ticks")
+manualComm      = input.float(0.01, "Manual Commission (%)", group = "BT · Costs", tooltip = "Commission applied per round trip as a % of position value")
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Helper Functions
+//---------------------------------------------------------------------------------------------------------------------{
+get_block_char(float val, float max_val) =>
+    if max_val == 0 or val == 0
+        " "
+    else
+        float ratio = math.abs(val) / max_val
+        string res = " "
+        if ratio < 0.125
+            res := " "
+        else if ratio < 0.25
+            res := "▂"
+        else if ratio < 0.375
+            res := "▃"
+        else if ratio < 0.5
+            res := "▄"
+        else if ratio < 0.625
+            res := "▅"
+        else if ratio < 0.75
+            res := "▆"
+        else if ratio < 0.875
+            res := "▇"
+        else
+            res := "█"
+        res
+
+get_heatmap_color(float val, float maxV, float minV) =>
+    color c = #161616 // BACKGROUND
+    if val > 0 and maxV > 0
+        c := color.from_gradient(val, 0, maxV, color.new(#089981, 80), color.new(#089981, 10))
+    else if val < 0 and minV < 0
+        c := color.from_gradient(val, minV, 0, color.new(#f23645, 10), color.new(#f23645, 80))
+    c
+
+get_month_name(int i) =>
+    switch i
+        0 => "Jan"
+        1 => "Feb"
+        2 => "Mar"
+        3 => "Apr"
+        4 => "May"
+        5 => "Jun"
+        6 => "Jul"
+        7 => "Aug"
+        8 => "Sep"
+        9 => "Oct"
+        10=> "Nov"
+        11=> "Dec"
+
+get_day_name(int i) =>
+    switch i
+        0 => "Sun"
+        1 => "Mon"
+        2 => "Tue"
+        3 => "Wed"
+        4 => "Thu"
+        5 => "Fri"
+        6 => "Sat"
+
+format_time(int ms) =>
+    int days = math.round(ms / 86400000.0)
+    string res = str.tostring(days) + "d"
+    res
+
+f_num(v, d) => na(v) ? "--" : str.tostring(v, d)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// ATLAS — Feixe de medias
+//---------------------------------------------------------------------------------------------------------------------{
+ema8   = ta.ema(close, 8)
+ema16  = ta.ema(close, 16)
+ema55  = ta.ema(close, 55)
+ema98  = ta.ema(close, 98)
+ema200 = ta.ema(close, 200)
+sma56  = ta.sma(close, 56)
+sma89  = ta.sma(close, 89)
+
+// Leitura do feixe: alinhamento completo, nao so EMA8 x EMA16.
+bullAligned = ema8 > ema16 and ema16 > ema55 and ema55 > ema98 and ema98 > ema200
+bearAligned = ema8 < ema16 and ema16 < ema55 and ema55 < ema98 and ema98 < ema200
+ribbonHi    = math.max(ema8, ema16, ema55, ema98, ema200)
+ribbonLo    = math.min(ema8, ema16, ema55, ema98, ema200)
+ribbonSpreadPct = (ribbonHi - ribbonLo) / close * 100
+squeeze     = (ribbonHi - ribbonLo) / close < 0.006
+bullish     = ema8 > ema16
+
+ribbonTxt = squeeze ? "SQUEEZE" : (bullish ? "BULL" : "BEAR") + (bullish ? (bullAligned ? " FORTE" : " FRACO") : (bearAligned ? " FORTE" : " FRACO"))
+ribbonCol = squeeze ? color.new(#7C4DFF, 0) : bullish ? color.new(#00A879, 0) : color.new(#EC3F3F, 0)
+
+// Volatilidade / volume / esticamento
+atr14    = ta.atr(14)
+atrPct   = atr14 / close * 100
+volNow   = volume
+volAvg   = ta.sma(volume, 20)
+volRatio = volAvg > 0 ? volNow / volAvg : na
+distEma200 = (close - ema200) / ema200 * 100
+distEma55  = (close - ema55)  / ema55  * 100
+
+//---------------------------------------------------------------------------------------------------------------------}
+// ATLAS — StochRSI (local + H1)
+//---------------------------------------------------------------------------------------------------------------------{
+rsiV     = ta.rsi(close, rsiLen)
+stochRaw = ta.stoch(rsiV, rsiV, rsiV, stochLen)
+kLine    = ta.sma(stochRaw, kSmooth)
+dLine    = ta.sma(kLine, dSmooth)
+
+// Mesmo calculo no H1, pra confirmacao de timeframe maior.
+// Calculado como valor unico (nao tuple) — tuple dentro de request.security
+// e uma fonte classica de erro de compilacao no Pine.
+f_kH1() =>
+    r  = ta.rsi(close, rsiLen)
+    st = ta.stoch(r, r, r, stochLen)
+    ta.sma(st, kSmooth)
+f_dH1() =>
+    r  = ta.rsi(close, rsiLen)
+    st = ta.stoch(r, r, r, stochLen)
+    ta.sma(ta.sma(st, kSmooth), dSmooth)
+kH1 = request.security(syminfo.tickerid, "60", f_kH1(), lookahead = barmerge.lookahead_off)
+dH1 = request.security(syminfo.tickerid, "60", f_dH1(), lookahead = barmerge.lookahead_off)
+
+stochZone = kH1 >= obLvl ? "SOBRECOMPRADO" : kH1 <= osLvl ? "SOBREVENDIDO" : "NEUTRO"
+stochCol  = kH1 >= obLvl ? color.new(#EC3F3F, 0) : kH1 <= osLvl ? color.new(#00A879, 0) : color.new(#6e7683, 0)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// ATLAS — MTF Score
+//---------------------------------------------------------------------------------------------------------------------{
+// Mesma regra do dashboard: SMA56 vs SMA89 em cada timeframe.
+f_mtfDir() =>
+    m56 = ta.sma(close, 56)
+    m89 = ta.sma(close, 89)
+    m56 > m89 ? 1 : m56 < m89 ? -1 : 0
+
+d5   = request.security(syminfo.tickerid, "5",   f_mtfDir(), lookahead = barmerge.lookahead_off)
+d60  = request.security(syminfo.tickerid, "60",  f_mtfDir(), lookahead = barmerge.lookahead_off)
+d240 = request.security(syminfo.tickerid, "240", f_mtfDir(), lookahead = barmerge.lookahead_off)
+dD   = request.security(syminfo.tickerid, "D",   f_mtfDir(), lookahead = barmerge.lookahead_off)
+
+scoreBull = (d5 == 1 ? 1 : 0) + (d60 == 1 ? 1 : 0) + (d240 == 1 ? 1 : 0) + (dD == 1 ? 1 : 0)
+scoreBear = (d5 == -1 ? 1 : 0) + (d60 == -1 ? 1 : 0) + (d240 == -1 ? 1 : 0) + (dD == -1 ? 1 : 0)
+mtfScore  = math.max(scoreBull, scoreBear)
+
+f_dirTxt(d) => d == 1 ? "BUY" : d == -1 ? "SELL" : "---"
+f_dirCol(d) => d == 1 ? color.new(#00A879, 0) : d == -1 ? color.new(#EC3F3F, 0) : color.new(#9aa1ab, 0)
+
+// Sinal nativo do ATLAS — usado tanto pelos alertas quanto pelo backtester.
+crossUp   = ta.crossover(ema8, ema16)
+crossDown = ta.crossunder(ema8, ema16)
+
+atlasBuy  = crossUp   and (atlasNeedAlign ? bullAligned : true) and scoreBull >= atlasMinScore
+atlasSell = crossDown and (atlasNeedAlign ? bearAligned : true) and scoreBear >= atlasMinScore
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Backtester — Fonte do sinal
+//---------------------------------------------------------------------------------------------------------------------{
+float fastLen = 9
+float slowLen = 21
+bool isEma = true
+
+if predefCross == "8/16 EMA Cross (ATLAS)"
+    fastLen := 8
+    slowLen := 16
+    isEma := true
+else if predefCross == "9/21 EMA Cross"
+    fastLen := 9
+    slowLen := 21
+    isEma := true
+else if predefCross == "12/26 EMA Cross"
+    fastLen := 12
+    slowLen := 26
+    isEma := true
+else if predefCross == "Golden/Death Cross (50/200 SMA)"
+    fastLen := 50
+    slowLen := 200
+    isEma := false
+
+get_ribbon_ma(bool is_ema, float len) =>
+    int l = math.round(len)
+    float e = ta.ema(close, l)
+    float s = ta.sma(close, l)
+    is_ema ? e : s
+
+float builtInFast = get_ribbon_ma(isEma, fastLen)
+float builtInSlow = get_ribbon_ma(isEma, slowLen)
+
+float stepLen = (slowLen - fastLen) / 10
+float r1 = get_ribbon_ma(isEma, fastLen + stepLen * 1)
+float r2 = get_ribbon_ma(isEma, fastLen + stepLen * 2)
+float r3 = get_ribbon_ma(isEma, fastLen + stepLen * 3)
+float r4 = get_ribbon_ma(isEma, fastLen + stepLen * 4)
+float r5 = get_ribbon_ma(isEma, fastLen + stepLen * 5)
+float r6 = get_ribbon_ma(isEma, fastLen + stepLen * 6)
+float r7 = get_ribbon_ma(isEma, fastLen + stepLen * 7)
+float r8 = get_ribbon_ma(isEma, fastLen + stepLen * 8)
+float r9 = get_ribbon_ma(isEma, fastLen + stepLen * 9)
+
+bool isAtlasSrc = sourceMode == "ATLAS Confluence"
+bool isPredef   = sourceMode == "Predefined Crosses"
+bool isExtCross = sourceMode == "External Sources (Crossovers)"
+bool isExtSig   = sourceMode == "External Signals (Triggers)"
+
+float activeFast = isPredef ? builtInFast : isAtlasSrc ? ema8  : fastSource
+float activeSlow = isPredef ? builtInSlow : isAtlasSrc ? ema16 : slowSource
+
+float atrFilterVal = nz(atr14)
+bool  atrFilter    = useAtrFilter ? (atrFilterVal > ta.sma(atrFilterVal, atrFilterLen)) : true
+
+bool baseLongCond  = false
+bool baseShortCond = false
+
+if isAtlasSrc
+    baseLongCond  := atlasBuy
+    baseShortCond := atlasSell
+else if isPredef or isExtCross
+    baseLongCond  := ta.crossover(activeFast, activeSlow)
+    baseShortCond := ta.crossunder(activeFast, activeSlow)
+else if isExtSig
+    switch signalLogic
+        "Not NA (Plotshape/Markers)" =>
+            baseLongCond  := not na(extLongSignal) and na(extLongSignal[1])
+            baseShortCond := not na(extShortSignal) and na(extShortSignal[1])
+        "Crosses Over 0" =>
+            baseLongCond  := ta.crossover(extLongSignal, 0)
+            baseShortCond := ta.crossover(extShortSignal, 0)
+        "Crosses Under 0" =>
+            baseLongCond  := ta.crossunder(extLongSignal, 0)
+            baseShortCond := ta.crossunder(extShortSignal, 0)
+        "Value Changes" =>
+            baseLongCond  := ta.change(extLongSignal) != 0
+            baseShortCond := ta.change(extShortSignal) != 0
+        "Greater Than 0" =>
+            baseLongCond  := extLongSignal > 0
+            baseShortCond := extShortSignal > 0
+        "Less Than 0" =>
+            baseLongCond  := extLongSignal < 0
+            baseShortCond := extShortSignal < 0
+
+longCond        = baseLongCond and atrFilter
+shortCond       = baseShortCond and atrFilter
+
+canLong         = tradeDirection == "Both" or tradeDirection == "Long Only"
+canShort        = tradeDirection == "Both" or tradeDirection == "Short Only"
+
+float atrVal    = nz(ta.atr(atrLen))
+float distMulti = distType == "ATR" ? atrVal : distType == "Ticks" ? syminfo.mintick : 1.0
+
+float d_tp1     = tp1Val * distMulti
+float d_tp2     = tp2Val * distMulti
+float d_tp3     = tp3Val * distMulti
+float d_sl1     = sl1Val * distMulti
+float d_sl2     = sl2Val * distMulti
+float d_sl3     = sl3Val * distMulti
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Backtester — Simulacao
+//---------------------------------------------------------------------------------------------------------------------{
+float spreadTicks = 0.0
+float commPerc = 0.0
+
+if useCosts
+    switch costProfile
+        "Forex (Avg)" =>
+            spreadTicks := 1.0
+            commPerc := 0.005
+        "Crypto (Tier 1)" =>
+            spreadTicks := 1.0
+            commPerc := 0.12
+        "Stocks (US)" =>
+            spreadTicks := 2.0
+            commPerc := 0.0
+        "Manual" =>
+            spreadTicks := manualSpread
+            commPerc := manualComm
+
+// State
+var bool  isActive = false
+var int   tradeDir = 0
+var float entryPx = 0.0
+var int   entryTime = 0
+var float qtyLeft = 0.0
+var float tradePnl = 0.0
+
+var bool  active_tp1 = false, var float px_tp1 = 0.0, var bool hit_tp1 = false, var line ln_tp1 = na, var label lb_tp1 = na
+var bool  active_tp2 = false, var float px_tp2 = 0.0, var bool hit_tp2 = false, var line ln_tp2 = na, var label lb_tp2 = na
+var bool  active_tp3 = false, var float px_tp3 = 0.0, var bool hit_tp3 = false, var line ln_tp3 = na, var label lb_tp3 = na
+
+var bool  active_sl1 = false, var float px_sl1 = 0.0, var bool hit_sl1 = false, var line ln_sl1 = na, var label lb_sl1 = na
+var bool  active_sl2 = false, var float px_sl2 = 0.0, var bool hit_sl2 = false, var line ln_sl2 = na, var label lb_sl2 = na
+var bool  active_sl3 = false, var float px_sl3 = 0.0, var bool hit_sl3 = false, var line ln_sl3 = na, var label lb_sl3 = na
+
+// Metrics
+var float[] hourlyPnL = array.new_float(24, 0.0)
+var int[] activeYears = array.new<int>()
+var int[] activeWeeks = array.new<int>()
+var map<int, float> monthlyMap = map.new<int, float>()
+var map<int, float> dailyMap = map.new<int, float>()
+
+var float[] allTradePnL = array.new_float()
+var float[] equityCurve = array.new_float()
+
+var int totalTrades = 0
+var int wins = 0
+var int losses = 0
+var float grossWin = 0.0
+var float grossLoss = 0.0
+
+var float maxEq = 0.0
+var float currentEq = 0.0
+var float maxDd = 0.0
+var int lastHighTime = time
+var int maxStagMs = 0
+
+// TP Hits
+var int tp1HitsCount = 0
+var int tp2HitsCount = 0
+var int tp3HitsCount = 0
+
+bool isLongEntry = false
+bool isShortEntry = false
+bool isLongWin = false
+bool isLongLoss = false
+bool isShortWin = false
+bool isShortLoss = false
+
+// Extend lines visually until hit or new signal
+if active_tp1 and not hit_tp1
+    ln_tp1.set_x2(bar_index), lb_tp1.set_x(bar_index)
+if active_tp2 and not hit_tp2
+    ln_tp2.set_x2(bar_index), lb_tp2.set_x(bar_index)
+if active_tp3 and not hit_tp3
+    ln_tp3.set_x2(bar_index), lb_tp3.set_x(bar_index)
+
+if active_sl1 and not hit_sl1
+    ln_sl1.set_x2(bar_index), lb_sl1.set_x(bar_index)
+if active_sl2 and not hit_sl2
+    ln_sl2.set_x2(bar_index), lb_sl2.set_x(bar_index)
+if active_sl3 and not hit_sl3
+    ln_sl3.set_x2(bar_index), lb_sl3.set_x(bar_index)
+
+// Process Active Trade Exits
+if isActive
+    float h = high
+    float l = low
+    bool closedThisBar = false
+
+    // 1. Evaluate SLs first (Conservative)
+    if active_sl1 and not hit_sl1 and ((tradeDir == 1 and l <= px_sl1) or (tradeDir == -1 and h >= px_sl1))
+        hit_sl1 := true
+        lb_sl1.set_text("SL 1 ✗")
+    if active_sl2 and not hit_sl2 and ((tradeDir == 1 and l <= px_sl2) or (tradeDir == -1 and h >= px_sl2))
+        hit_sl2 := true
+        lb_sl2.set_text("SL 2 ✗")
+    if active_sl3 and not hit_sl3 and ((tradeDir == 1 and l <= px_sl3) or (tradeDir == -1 and h >= px_sl3))
+        hit_sl3 := true
+        lb_sl3.set_text("SL 3 ✗")
+
+    if hit_sl1 or hit_sl2 or hit_sl3
+        float exitPx = hit_sl1 ? px_sl1 : hit_sl2 ? px_sl2 : px_sl3
+        float rawPnl = ((exitPx - entryPx) * tradeDir / syminfo.mintick) * qtyLeft
+        float costTicks = (spreadTicks + (entryPx * (commPerc / 100) / syminfo.mintick)) * qtyLeft
+        tradePnl += rawPnl - costTicks
+        qtyLeft := 0.0
+        closedThisBar := true
+
+    // 2. Evaluate TPs (Partial Exits)
+    if not closedThisBar
+        float tpQty = 1.0 / math.max(1, (active_tp1?1:0) + (active_tp2?1:0) + (active_tp3?1:0))
+
+        if active_tp1 and not hit_tp1 and ((tradeDir == 1 and h >= px_tp1) or (tradeDir == -1 and l <= px_tp1))
+            hit_tp1 := true
+            tp1HitsCount += 1
+            float rawPnl = ((px_tp1 - entryPx) * tradeDir / syminfo.mintick) * tpQty
+            float costTicks = (spreadTicks + (entryPx * (commPerc / 100) / syminfo.mintick)) * tpQty
+            tradePnl += rawPnl - costTicks
+            qtyLeft -= tpQty
+            lb_tp1.set_text("TP 1 ✓")
+
+        if active_tp2 and not hit_tp2 and ((tradeDir == 1 and h >= px_tp2) or (tradeDir == -1 and l <= px_tp2))
+            hit_tp2 := true
+            tp2HitsCount += 1
+            float rawPnl = ((px_tp2 - entryPx) * tradeDir / syminfo.mintick) * tpQty
+            float costTicks = (spreadTicks + (entryPx * (commPerc / 100) / syminfo.mintick)) * tpQty
+            tradePnl += rawPnl - costTicks
+            qtyLeft -= tpQty
+            lb_tp2.set_text("TP 2 ✓")
+
+        if active_tp3 and not hit_tp3 and ((tradeDir == 1 and h >= px_tp3) or (tradeDir == -1 and l <= px_tp3))
+            hit_tp3 := true
+            tp3HitsCount += 1
+            float rawPnl = ((px_tp3 - entryPx) * tradeDir / syminfo.mintick) * tpQty
+            float costTicks = (spreadTicks + (entryPx * (commPerc / 100) / syminfo.mintick)) * tpQty
+            tradePnl += rawPnl - costTicks
+            qtyLeft -= tpQty
+            lb_tp3.set_text("TP 3 ✓")
+
+        if qtyLeft <= 0.001
+            closedThisBar := true
+
+    // 3. Evaluate Opposite Signal Reversal
+    if not closedThisBar
+        if (tradeDir == 1 and shortCond) or (tradeDir == -1 and longCond)
+            float rawPnl = ((close - entryPx) * tradeDir / syminfo.mintick) * qtyLeft
+            float costTicks = (spreadTicks + (entryPx * (commPerc / 100) / syminfo.mintick)) * qtyLeft
+            tradePnl += rawPnl - costTicks
+            qtyLeft := 0.0
+            closedThisBar := true
+
+    // Close process
+    if closedThisBar
+        isActive := false
+        totalTrades += 1
+
+        array.push(allTradePnL, tradePnl)
+
+        if tradePnl > 0
+            wins += 1
+            grossWin += tradePnl
+            if tradeDir == 1
+                isLongWin := true
+            else
+                isShortWin := true
+        else if tradePnl < 0
+            losses += 1
+            grossLoss += math.abs(tradePnl)
+            if tradeDir == 1
+                isLongLoss := true
+            else
+                isShortLoss := true
+
+        currentEq += tradePnl
+        array.push(equityCurve, currentEq)
+
+        if currentEq > maxEq
+            maxEq := currentEq
+            lastHighTime := time
+
+        int stag = time - lastHighTime
+        if stag > maxStagMs
+            maxStagMs := stag
+
+        float dd = maxEq - currentEq
+        if dd > maxDd
+            maxDd := dd
+
+        int hr = hour(entryTime)
+        array.set(hourlyPnL, hr, array.get(hourlyPnL, hr) + tradePnl)
+
+        int y = year(entryTime)
+        int m = month(entryTime) - 1
+        int y_m = y * 100 + m
+        if array.indexof(activeYears, y) == -1
+            array.push(activeYears, y)
+        monthlyMap.put(y_m, nz(monthlyMap.get(y_m)) + tradePnl)
+
+        int w = weekofyear(entryTime)
+        int d = dayofweek(entryTime) - 1
+        int y_w = y * 100 + w
+        int y_w_d = y_w * 100 + d
+        if array.indexof(activeWeeks, y_w) == -1
+            array.push(activeWeeks, y_w)
+        dailyMap.put(y_w_d, nz(dailyMap.get(y_w_d)) + tradePnl)
+
+// Orphaned line evaluation (when trade is no longer active but lines are drawn)
+if not isActive
+    float h = high
+    float l = low
+    if active_tp1 and not hit_tp1 and ((tradeDir == 1 and h >= px_tp1) or (tradeDir == -1 and l <= px_tp1))
+        hit_tp1 := true
+        lb_tp1.set_text("TP 1 ✓")
+    if active_tp2 and not hit_tp2 and ((tradeDir == 1 and h >= px_tp2) or (tradeDir == -1 and l <= px_tp2))
+        hit_tp2 := true
+        lb_tp2.set_text("TP 2 ✓")
+    if active_tp3 and not hit_tp3 and ((tradeDir == 1 and h >= px_tp3) or (tradeDir == -1 and l <= px_tp3))
+        hit_tp3 := true
+        lb_tp3.set_text("TP 3 ✓")
+
+    if active_sl1 and not hit_sl1 and ((tradeDir == 1 and l <= px_sl1) or (tradeDir == -1 and h >= px_sl1))
+        hit_sl1 := true
+        lb_sl1.set_text("SL 1 ✗")
+    if active_sl2 and not hit_sl2 and ((tradeDir == 1 and l <= px_sl2) or (tradeDir == -1 and h >= px_sl2))
+        hit_sl2 := true
+        lb_sl2.set_text("SL 2 ✗")
+    if active_sl3 and not hit_sl3 and ((tradeDir == 1 and l <= px_sl3) or (tradeDir == -1 and h >= px_sl3))
+        hit_sl3 := true
+        lb_sl3.set_text("SL 3 ✗")
+
+// Evaluate Stagnation if no new high
+int currentStag = time - lastHighTime
+if currentStag > maxStagMs
+    maxStagMs := currentStag
+
+// Look for new entries
+if not isActive
+    int newDir = 0
+    if longCond and canLong
+        newDir := 1
+    else if shortCond and canShort
+        newDir := -1
+
+    if newDir != 0
+        isActive := true
+        tradeDir := newDir
+        entryPx := close
+        entryTime := time
+        qtyLeft := 1.0
+        tradePnl := 0.0
+
+        if newDir == 1
+            isLongEntry := true
+        else
+            isShortEntry := true
+
+        float tr = math.max(1, totalTrades)
+        float rate1 = (tp1HitsCount / tr)
+        float rate2 = (tp2HitsCount / tr)
+        float rate3 = (tp3HitsCount / tr)
+
+        float slDist = math.max(syminfo.mintick, d_sl1)
+        float v1 = switch suggestMetric
+            "Expected Profit" => rate1 * d_tp1
+            "Total Profit" => tp1HitsCount * d_tp1
+            "Risk/Reward" => d_tp1 / slDist
+            => rate1 * 100
+        float v2 = switch suggestMetric
+            "Expected Profit" => rate2 * d_tp2
+            "Total Profit" => tp2HitsCount * d_tp2
+            "Risk/Reward" => d_tp2 / slDist
+            => rate2 * 100
+        float v3 = switch suggestMetric
+            "Expected Profit" => rate3 * d_tp3
+            "Total Profit" => tp3HitsCount * d_tp3
+            "Risk/Reward" => d_tp3 / slDist
+            => rate3 * 100
+
+        float bestV = v1
+        int bestTp = 1
+        float bestRate = rate1 * 100
+
+        if v2 > bestV and useTp2
+            bestV := v2
+            bestTp := 2
+            bestRate := rate2 * 100
+        if v3 > bestV and useTp3
+            bestV := v3
+            bestTp := 3
+            bestRate := rate3 * 100
+
+        string lblText = "TP" + str.tostring(bestTp) + " " + str.tostring(bestRate, "#.#") + "%"
+        float offset = atrVal != 0 ? atrVal : (high - low)
+
+        if newDir == 1
+            float y1 = low
+            float y2 = low - offset * 1.5
+            line.new(bar_index, y1, bar_index, y2, color = #089981, style = line.style_dashed)
+            label.new(bar_index, y2, "", color = color.new(#089981, 80), style = label.style_circle, size = size.huge)
+            label.new(bar_index, y2, lblText, color = #363a45, textcolor = color.white, style = label.style_label_center, size = size.small)
+        else
+            float y1 = high
+            float y2 = high + offset * 1.5
+            line.new(bar_index, y1, bar_index, y2, color = #f23645, style = line.style_dashed)
+            label.new(bar_index, y2, "", color = color.new(#f23645, 80), style = label.style_circle, size = size.huge)
+            label.new(bar_index, y2, lblText, color = #363a45, textcolor = color.white, style = label.style_label_center, size = size.small)
+
+        active_tp1 := useTp1, px_tp1 := close + newDir * d_tp1, hit_tp1 := false
+        active_tp2 := useTp2, px_tp2 := close + newDir * d_tp2, hit_tp2 := false
+        active_tp3 := useTp3, px_tp3 := close + newDir * d_tp3, hit_tp3 := false
+
+        active_sl1 := useSl1, px_sl1 := close - newDir * d_sl1, hit_sl1 := false
+        active_sl2 := useSl2, px_sl2 := close - newDir * d_sl2, hit_sl2 := false
+        active_sl3 := useSl3, px_sl3 := close - newDir * d_sl3, hit_sl3 := false
+
+        if active_tp1
+            ln_tp1 := line.new(bar_index, px_tp1, bar_index, px_tp1, color=#089981, style=line.style_dashed)
+            lb_tp1 := label.new(bar_index, px_tp1, "TP 1", textcolor=#089981, color=#00000000, size=size.tiny, style=label.style_label_left)
+        if active_tp2
+            ln_tp2 := line.new(bar_index, px_tp2, bar_index, px_tp2, color=#089981, style=line.style_dashed)
+            lb_tp2 := label.new(bar_index, px_tp2, "TP 2", textcolor=#089981, color=#00000000, size=size.tiny, style=label.style_label_left)
+        if active_tp3
+            ln_tp3 := line.new(bar_index, px_tp3, bar_index, px_tp3, color=#089981, style=line.style_dashed)
+            lb_tp3 := label.new(bar_index, px_tp3, "TP 3", textcolor=#089981, color=#00000000, size=size.tiny, style=label.style_label_left)
+
+        if active_sl1
+            ln_sl1 := line.new(bar_index, px_sl1, bar_index, px_sl1, color=#f23645, style=line.style_dashed)
+            lb_sl1 := label.new(bar_index, px_sl1, "SL 1", textcolor=#f23645, color=#00000000, size=size.tiny, style=label.style_label_left)
+        if active_sl2
+            ln_sl2 := line.new(bar_index, px_sl2, bar_index, px_sl2, color=#f23645, style=line.style_dashed)
+            lb_sl2 := label.new(bar_index, px_sl2, "SL 2", textcolor=#f23645, color=#00000000, size=size.tiny, style=label.style_label_left)
+        if active_sl3
+            ln_sl3 := line.new(bar_index, px_sl3, bar_index, px_sl3, color=#f23645, style=line.style_dashed)
+            lb_sl3 := label.new(bar_index, px_sl3, "SL 3", textcolor=#f23645, color=#00000000, size=size.tiny, style=label.style_label_left)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Visuais — plots
+//---------------------------------------------------------------------------------------------------------------------{
+// Feixe ATLAS (cores originais do dashboard)
+plot(showMA ? ema8   : na, "EMA 8",   color = #2979FF, linewidth = 2)
+plot(showMA ? ema16  : na, "EMA 16",  color = #E91E63, linewidth = 2)
+plot(showMA ? ema55  : na, "EMA 55",  color = #00897B, linewidth = 2)
+plot(showMA ? ema98  : na, "EMA 98",  color = #F5A623, linewidth = 1)
+plot(showMA ? ema200 : na, "EMA 200", color = #6A1B9A, linewidth = 2)
+plot(showMA ? sma56  : na, "SMA 56",  color = #FF6D9E, linewidth = 2)
+plot(showMA ? sma89  : na, "SMA 89",  color = #00B8D9, linewidth = 2)
+
+rColor(int idx) =>
+    bool isBull = activeFast > activeSlow
+    color baseC = isBull ? #089981 : #f23645
+    color.new(baseC, idx * 8)
+
+float cDist = activeFast - activeSlow
+float maxDist = nz(ta.sma(math.abs(cDist), 100)) * 2
+color candleColor = color.from_gradient(cDist, -maxDist, maxDist, #f23645, #089981)
+barcolor(useCandleColor ? candleColor : na, title = "Gradient Candles")
+
+bool btRibbonOn = showBtRibbon and isPredef
+plot(btRibbonOn ? builtInFast : na, "BT Fast", color = rColor(0))
+plot(btRibbonOn ? r1 : na, "BT Ribbon 1", color = rColor(1))
+plot(btRibbonOn ? r2 : na, "BT Ribbon 2", color = rColor(2))
+plot(btRibbonOn ? r3 : na, "BT Ribbon 3", color = rColor(3))
+plot(btRibbonOn ? r4 : na, "BT Ribbon 4", color = rColor(4))
+plot(btRibbonOn ? r5 : na, "BT Ribbon 5", color = rColor(5))
+plot(btRibbonOn ? r6 : na, "BT Ribbon 6", color = rColor(6))
+plot(btRibbonOn ? r7 : na, "BT Ribbon 7", color = rColor(7))
+plot(btRibbonOn ? r8 : na, "BT Ribbon 8", color = rColor(8))
+plot(btRibbonOn ? r9 : na, "BT Ribbon 9", color = rColor(9))
+plot(btRibbonOn ? builtInSlow : na, "BT Slow", color = rColor(10))
+
+// Resultado de cada trade simulado
+plotshape(isLongWin,   title = "Long Win",   style = shape.xcross, location = location.abovebar, color = #089981, size = size.tiny)
+plotshape(isLongLoss,  title = "Long Loss",  style = shape.xcross, location = location.abovebar, color = #f23645, size = size.tiny)
+plotshape(isShortWin,  title = "Short Win",  style = shape.xcross, location = location.belowbar, color = #089981, size = size.tiny)
+plotshape(isShortLoss, title = "Short Loss", style = shape.xcross, location = location.belowbar, color = #f23645, size = size.tiny)
+
+// Marcadores de confluencia do ATLAS
+plotshape(atlasBuy,  "ATLAS BUY",  shape.triangleup,   location.belowbar, color.new(#00A879, 0), size = size.tiny)
+plotshape(atlasSell, "ATLAS SELL", shape.triangledown, location.abovebar, color.new(#EC3F3F, 0), size = size.tiny)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// ATLAS — Fibonacci 24 niveis
+//---------------------------------------------------------------------------------------------------------------------{
+// ALGORITMO: ta.pivothigh/pivotlow — so conta como swing um ponto que tem
+// `pivotLen` velas mais baixas (ou altas) de CADA lado, ou seja, um topo/fundo
+// confirmado. A ancora e o ultimo par de pivos validos, entao o fib so e
+// redesenhado quando surge um pivo novo (nao treme a cada vela).
+ph = ta.pivothigh(high, pivotLen, pivotLen)
+pl = ta.pivotlow(low,  pivotLen, pivotLen)
+
+var float lastPH    = na
+var int   lastPHbar = na
+var float lastPL    = na
+var int   lastPLbar = na
+
+if not na(ph)
+    lastPH    := ph
+    lastPHbar := bar_index - pivotLen
+if not na(pl)
+    lastPL    := pl
+    lastPLbar := bar_index - pivotLen
+
+// Direcao: quem foi o pivo mais RECENTE define o sentido do movimento.
+autoBull  = na(lastPHbar) or na(lastPLbar) ? bullish : lastPLbar > lastPHbar
+anchorOK  = not na(lastPH) and not na(lastPL)
+
+autoP0 = autoBull ? lastPL : lastPH
+autoP1 = autoBull ? lastPH : lastPL
+autoB0 = autoBull ? lastPLbar : lastPHbar
+
+// Modo manual: usa o high/low do intervalo de datas escolhido
+var float manP0 = na
+var float manP1 = na
+var int   manB0 = na
+if fibMode == "Manual"
+    inRange = time >= manualStart and time <= manualEnd
+    if inRange
+        manP0 := na(manP0) ? low  : math.min(manP0, low)
+        manP1 := na(manP1) ? high : math.max(manP1, high)
+        manB0 := na(manB0) ? bar_index : manB0
+
+useManual = fibMode == "Manual" and not na(manP0) and not na(manP1)
+fibBull   = useManual ? close > (manP0 + manP1) / 2 : autoBull
+p0        = useManual ? (fibBull ? manP0 : manP1) : autoP0
+p1        = useManual ? (fibBull ? manP1 : manP0) : autoP1
+startBar  = useManual ? manB0 : autoB0
+fibReady  = showFib and (useManual or anchorOK)
+
+var float[] levels = array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.618, 2.444, 2.666, 3.444, 3.666, 4.666, 5.555, 5.666, 6.999, 7.333, 7.777, 8.111, 8.222, 8.333, 8.444, 9.999, 11.101)
+var color[] fibColors = array.from(#9e9e9e, #F44336, #FF9800, #4CAF50, #009688, #00BCD4, #00BCD4, #2196F3, #E91E63, #E91E63, #FF9800, #009688, #9C27B0, #FF9800, #9C27B0, #F44336, #F44336, #2196F3, #00BCD4, #00BCD4, #00BCD4, #9e9e9e, #2196F3, #F44336)
+
+var line[]  fibLines  = array.new_line()
+var label[] fibLabels = array.new_label()
+
+if barstate.islast
+    // Limpa o desenho anterior antes de redesenhar.
+    // No Pine, `for i = 0 to array.size(x) - 1` com array VAZIO vira
+    // `for i = 0 to -1`, que ainda executa uma vez com i=0 e estoura index out
+    // of bounds. Por isso o `if array.size(...) > 0` antes de cada laco.
+    if array.size(fibLines) > 0
+        for i = 0 to array.size(fibLines) - 1
+            line.delete(array.get(fibLines, i))
+        array.clear(fibLines)
+    if array.size(fibLabels) > 0
+        for i = 0 to array.size(fibLabels) - 1
+            label.delete(array.get(fibLabels, i))
+        array.clear(fibLabels)
+
+    if fibReady and not na(p0) and not na(p1) and not na(startBar) and p1 != p0
+        rng = p1 - p0
+        if array.size(levels) > 0
+            for i = 0 to array.size(levels) - 1
+                lv = array.get(levels, i)
+                if lv <= maxFibLvl
+                    price = p0 + rng * lv
+                    col   = array.get(fibColors, i)
+                    ln = line.new(x1 = startBar, y1 = price, x2 = bar_index + 12, y2 = price,
+                         xloc = xloc.bar_index, color = col, width = 1, extend = extend.none)
+                    array.push(fibLines, ln)
+                    if showFibLbl
+                        lb = label.new(x = bar_index + 12, y = price,
+                             text = str.tostring(lv) + "  " + str.tostring(price, format.mintick),
+                             xloc = xloc.bar_index, style = label.style_label_left,
+                             color = color.new(color.black, 100), textcolor = col, size = size.tiny)
+                        array.push(fibLabels, lb)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// ATLAS — Painel de analise
+//---------------------------------------------------------------------------------------------------------------------{
+tblPosition = tblPos == "Superior direito" ? position.top_right : tblPos == "Superior esquerdo" ? position.top_left : tblPos == "Inferior direito" ? position.bottom_right : position.bottom_left
+compact = tblSize == "Compacto"
+var table panel = table.new(tblPosition, 2, 22, border_width = 1, frame_width = 1, frame_color = color.new(color.gray, 70))
+
+// Alvos de extensao e retorno estimado (formula do RISCO DERIV)
+fibRng   = fibReady and not na(p0) and not na(p1) ? p1 - p0 : na
+tp1Price = na(fibRng) ? na : p0 + fibRng * 1.0
+tp2Price = na(fibRng) ? na : p0 + fibRng * 1.618
+tp3Price = na(fibRng) ? na : p0 + fibRng * 2.444
+f_gain(tp) => na(tp) ? na : stakeUsd * (math.abs(tp - close) / close) * multip
+g1 = f_gain(tp1Price)
+g2 = f_gain(tp2Price)
+g3 = f_gain(tp3Price)
+rrRatio  = na(g1) ? na : g1 / stakeUsd
+rrTag    = na(rrRatio) ? "--" : rrRatio >= 3.1 ? "IDEAL" : rrRatio >= 2 ? "OK" : "BAIXO"
+rrCol    = na(rrRatio) ? color.gray : rrRatio >= 3.1 ? color.new(#00A879, 0) : rrRatio >= 2 ? color.new(#F5A623, 0) : color.new(#EC3F3F, 0)
+gainCol  = fibBull ? color.new(#00A879, 0) : color.new(#EC3F3F, 0)
+
+if showTbl and barstate.islast
+    row = 0
+    table.cell(panel, 0, row, "ATLAS v11", text_color = color.white, bgcolor = color.new(#1a1d23, 0), text_size = size.small)
+    table.cell(panel, 1, row, ribbonTxt,   text_color = color.white, bgcolor = ribbonCol,             text_size = size.small)
+    row += 1
+
+    // ── MTF SCORE ──
+    table.cell(panel, 0, row, "MTF SCORE", text_color = color.new(#F5A623, 0), text_size = size.tiny)
+    table.cell(panel, 1, row, str.tostring(mtfScore) + "/4", text_color = color.white, text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "M5",  text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_dirTxt(d5),   text_color = f_dirCol(d5),   text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "H1",  text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_dirTxt(d60),  text_color = f_dirCol(d60),  text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "H4",  text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_dirTxt(d240), text_color = f_dirCol(d240), text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "D1",  text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_dirTxt(dD),   text_color = f_dirCol(dD),   text_size = size.tiny)
+    row += 1
+
+    // ── STOCHRSI ──
+    table.cell(panel, 0, row, "STOCHRSI",   text_color = color.new(#F5A623, 0), text_size = size.tiny)
+    table.cell(panel, 1, row, stochZone,    text_color = stochCol,   text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "K/D local",  text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(kLine, "#.0") + " / " + f_num(dLine, "#.0"), text_color = color.new(#377cfc, 0), text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "K/D H1",     text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(kH1, "#.0") + " / " + f_num(dH1, "#.0"), text_color = color.new(#377cfc, 0), text_size = size.tiny)
+    row += 1
+
+    if not compact
+        // ── FEIXE: quao esticado o preco esta ──
+        table.cell(panel, 0, row, "FEIXE", text_color = color.new(#F5A623, 0), text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(ribbonSpreadPct, "#.00") + "%", text_color = squeeze ? color.new(#7C4DFF, 0) : color.gray, text_size = size.tiny)
+        row += 1
+        table.cell(panel, 0, row, "vs EMA55",  text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(distEma55, "#.00") + "%", text_color = distEma55 >= 0 ? color.new(#00A879, 0) : color.new(#EC3F3F, 0), text_size = size.tiny)
+        row += 1
+        table.cell(panel, 0, row, "vs EMA200", text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(distEma200, "#.00") + "%", text_color = distEma200 >= 0 ? color.new(#00A879, 0) : color.new(#EC3F3F, 0), text_size = size.tiny)
+        row += 1
+
+        // ── VOLATILIDADE / VOLUME ──
+        table.cell(panel, 0, row, "ATR(14)",  text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(atrPct, "#.00") + "%", text_color = color.white, text_size = size.tiny)
+        row += 1
+        table.cell(panel, 0, row, "Vol vs med", text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(volRatio, "#.00") + "x", text_color = na(volRatio) ? color.gray : volRatio >= 1.5 ? color.new(#F5A623, 0) : color.white, text_size = size.tiny)
+        row += 1
+
+    // ── FIBONACCI ──
+    table.cell(panel, 0, row, "FIBONACCI", text_color = color.new(#F5A623, 0), text_size = size.tiny)
+    table.cell(panel, 1, row, fibReady ? (fibBull ? "BULL" : "BEAR") : "sem ancora", text_color = fibReady ? (fibBull ? color.new(#00A879, 0) : color.new(#EC3F3F, 0)) : color.gray, text_size = size.tiny)
+    row += 1
+
+    if not compact
+        table.cell(panel, 0, row, "Ancora",  text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(p0, format.mintick), text_color = color.white, text_size = size.tiny)
+        row += 1
+        table.cell(panel, 0, row, "Nivel 1.0", text_color = color.gray, text_size = size.tiny)
+        table.cell(panel, 1, row, f_num(p1, format.mintick), text_color = color.white, text_size = size.tiny)
+        row += 1
+
+    // ── RISCO DERIV ──
+    table.cell(panel, 0, row, "RISCO DERIV", text_color = color.new(#F5A623, 0), text_size = size.tiny)
+    table.cell(panel, 1, row, "$" + str.tostring(stakeUsd, "#.00") + " x" + str.tostring(multip), text_color = color.white, text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "R:R", text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(rrRatio, "#.00") + " [" + rrTag + "]", text_color = rrCol, text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "TP 1.0",   text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(tp1Price, format.mintick) + "  +$" + f_num(g1, "#.00"), text_color = gainCol, text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "TP 1.618", text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(tp2Price, format.mintick) + "  +$" + f_num(g2, "#.00"), text_color = gainCol, text_size = size.tiny)
+    row += 1
+    table.cell(panel, 0, row, "TP 2.444", text_color = color.gray, text_size = size.tiny)
+    table.cell(panel, 1, row, f_num(tp3Price, format.mintick) + "  +$" + f_num(g3, "#.00"), text_color = gainCol, text_size = size.tiny)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Backtester — Dashboard
+//---------------------------------------------------------------------------------------------------------------------{
+DATA                    = #DBDBDB
+HEADERS                 = #808080
+BACKGROUND              = #161616
+BORDERS                 = #2E2E2E
+
+var parsedDashPos = switch dashPos
+    "Top Right" => position.top_right
+    "Bottom Right" => position.bottom_right
+    "Bottom Left" => position.bottom_left
+
+var parsedDashSize = switch dashSize
+    "Tiny" => size.tiny
+    "Small" => size.small
+    "Normal" => size.normal
+    "Large" => size.large
+
+var table dash = table.new(parsedDashPos, 24, 30, bgcolor = BACKGROUND, border_width = 1, border_color = BACKGROUND, frame_color = BORDERS, frame_width = 1)
+
+if barstate.islast and showDash
+    // Sort keys for chronological display
+    array.sort(activeYears, order.ascending)
+    array.sort(activeWeeks, order.ascending)
+
+    // Calcs
+    float winRate = totalTrades > 0 ? (wins / totalTrades) * 100 : 0
+    float pf = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 99.9 : 0
+    float avgWin = wins > 0 ? grossWin / wins : 0
+    float avgLoss = losses > 0 ? grossLoss / losses : 0
+    float netProfit = grossWin - grossLoss
+    float recoveryFactor = maxDd > 0 ? netProfit / maxDd : netProfit > 0 ? 99.9 : 0
+
+    float meanPnL = array.size(allTradePnL) > 0 ? array.sum(allTradePnL) / array.size(allTradePnL) : 0
+    float devSum = 0.0
+    if array.size(allTradePnL) > 0
+        for p in allTradePnL
+            devSum += math.pow(p - meanPnL, 2)
+    float stdDev = array.size(allTradePnL) > 0 ? math.sqrt(devSum / array.size(allTradePnL)) : 0
+    float sharpe = stdDev > 0 ? meanPnL / stdDev : 0
+
+    // Eq curve string
+    string eqStr = ""
+    int eqSize = array.size(equityCurve)
+    if eqSize > 0
+        int bins = 24
+        float step = eqSize / bins
+        float minE = array.min(equityCurve)
+        float maxE = array.max(equityCurve)
+        float rangeE = math.max(0.0001, maxE - minE)
+
+        for i = 0 to bins - 1
+            int idx = math.floor(i * step)
+            if idx >= eqSize
+                idx := eqSize - 1
+            float val = array.get(equityCurve, idx) - minE
+            float rr = val / rangeE
+            string char = rr < 0.125 ? " " : rr < 0.25 ? "▂" : rr < 0.375 ? "▃" : rr < 0.5 ? "▄" : rr < 0.625 ? "▅" : rr < 0.75 ? "▆" : rr < 0.875 ? "▇" : "█"
+            eqStr += char
+
+    float tp1Perc = totalTrades > 0 ? (tp1HitsCount / totalTrades) * 100 : 0
+    float tp2Perc = totalTrades > 0 ? (tp2HitsCount / totalTrades) * 100 : 0
+    float tp3Perc = totalTrades > 0 ? (tp3HitsCount / totalTrades) * 100 : 0
+
+    string tp1Str = str.tostring(tp1HitsCount) + " (" + str.tostring(tp1Perc, "#.#") + "%)"
+    string tp2Str = str.tostring(tp2HitsCount) + " (" + str.tostring(tp2Perc, "#.#") + "%)"
+    string tp3Str = str.tostring(tp3HitsCount) + " (" + str.tostring(tp3Perc, "#.#") + "%)"
+
+    string srcStr = isAtlasSrc ? "ATLAS Confluence (MTF >= " + str.tostring(atlasMinScore) + ")" : isPredef ? predefCross : isExtCross ? "External Sources" : "External Signals"
+
+    // Row 0
+    dash.merge_cells(0, 0, 23, 0)
+    dash.cell(0, 0, "Advanced Backtest Analytics  ·  " + srcStr, text_color=DATA, text_size=parsedDashSize, text_halign=text.align_center, bgcolor=BORDERS)
+
+    // Row 1 & 2
+    dash.merge_cells(0, 1, 5, 1), dash.cell(0, 1, "Total Trades", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(6, 1, 11, 1), dash.cell(6, 1, "Win Rate", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(12, 1, 17, 1), dash.cell(12, 1, "Profit Factor", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(18, 1, 23, 1), dash.cell(18, 1, "Total PnL (Ticks)", text_color=HEADERS, text_size=parsedDashSize)
+
+    dash.merge_cells(0, 2, 5, 2), dash.cell(0, 2, str.tostring(totalTrades), text_color=DATA, text_size=parsedDashSize)
+    dash.merge_cells(6, 2, 11, 2), dash.cell(6, 2, str.tostring(winRate, "#.#") + "%", text_color=winRate>=50?#089981:#f23645, text_size=parsedDashSize)
+    dash.merge_cells(12, 2, 17, 2), dash.cell(12, 2, str.tostring(pf, "#.##"), text_color=pf>=1?#089981:#f23645, text_size=parsedDashSize)
+    dash.merge_cells(18, 2, 23, 2), dash.cell(18, 2, str.tostring(currentEq, "#.##"), text_color=currentEq>=0?#089981:#f23645, text_size=parsedDashSize)
+
+    // Row 3 & 4
+    dash.merge_cells(0, 3, 7, 3), dash.cell(0, 3, "Sharpe Ratio", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(8, 3, 15, 3), dash.cell(8, 3, "Recovery Factor", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(16, 3, 23, 3), dash.cell(16, 3, "Max Stagnation", text_color=HEADERS, text_size=parsedDashSize)
+
+    dash.merge_cells(0, 4, 7, 4), dash.cell(0, 4, str.tostring(sharpe, "#.##"), text_color=DATA, text_size=parsedDashSize)
+    dash.merge_cells(8, 4, 15, 4), dash.cell(8, 4, str.tostring(recoveryFactor, "#.##"), text_color=DATA, text_size=parsedDashSize)
+    dash.merge_cells(16, 4, 23, 4), dash.cell(16, 4, format_time(maxStagMs), text_color=DATA, text_size=parsedDashSize)
+
+    // Row 5 & 6
+    dash.merge_cells(0, 5, 7, 5), dash.cell(0, 5, "TP 1 Hits", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(8, 5, 15, 5), dash.cell(8, 5, "TP 2 Hits", text_color=HEADERS, text_size=parsedDashSize)
+    dash.merge_cells(16, 5, 23, 5), dash.cell(16, 5, "TP 3 Hits", text_color=HEADERS, text_size=parsedDashSize)
+
+    dash.merge_cells(0, 6, 7, 6), dash.cell(0, 6, tp1Str, text_color=DATA, text_size=parsedDashSize)
+    dash.merge_cells(8, 6, 15, 6), dash.cell(8, 6, tp2Str, text_color=DATA, text_size=parsedDashSize)
+    dash.merge_cells(16, 6, 23, 6), dash.cell(16, 6, tp3Str, text_color=DATA, text_size=parsedDashSize)
+
+    // Eq Curve Row
+    dash.merge_cells(0, 7, 23, 7)
+    dash.cell(0, 7, "Equity Curve  " + eqStr, text_color=#089981, text_size=parsedDashSize, text_halign=text.align_left)
+
+    // Row 8 Divider
+    dash.merge_cells(0, 8, 23, 8)
+    dash.cell(0, 8, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", text_color=BORDERS, text_size=parsedDashSize, height=0.5)
+
+    // Row 9, 10, 11 (Histogram)
+    dash.merge_cells(0, 9, 23, 9)
+    dash.cell(0, 9, "Performance by Hour of Day", text_color=HEADERS, text_size=parsedDashSize)
+
+    float maxH = array.max(hourlyPnL)
+    float minH = array.min(hourlyPnL)
+    float absMaxH = math.max(math.abs(maxH), math.abs(minH))
+
+    for i = 0 to 23
+        float val = array.get(hourlyPnL, i)
+        dash.cell(i, 10, get_block_char(val, absMaxH), text_color = val >= 0 ? #089981 : #f23645, text_size=parsedDashSize)
+        dash.cell(i, 11, str.tostring(i), text_color = HEADERS, text_size = size.tiny)
+
+    // Row 12 Divider
+    dash.merge_cells(0, 12, 23, 12)
+    dash.cell(0, 12, "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", text_color=BORDERS, text_size=parsedDashSize, height=0.5)
+
+    // Row 13 Heatmap Header
+    dash.merge_cells(0, 13, 23, 13)
+    dash.cell(0, 13, "Performance by " + heatmapPeriod, text_color=HEADERS, text_size=parsedDashSize)
+
+    int startRow = 14
+
+    if heatmapPeriod == "Months"
+        float[] allMonths = monthlyMap.values()
+        float maxM = array.size(allMonths) > 0 ? array.max(allMonths) : 0.0
+        float minM = array.size(allMonths) > 0 ? array.min(allMonths) : 0.0
+
+        // Month headers
+        dash.merge_cells(4, startRow, 5, startRow)
+        dash.cell(4, startRow, "Year", text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+        for i = 0 to 11
+            dash.cell(6 + i, startRow, get_month_name(i), text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+        dash.merge_cells(18, startRow, 19, startRow)
+        dash.cell(18, startRow, "Total", text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+
+        startRow += 1
+
+        int nYears = array.size(activeYears)
+        int drawYears = math.min(nYears, 10)
+
+        if drawYears > 0
+            for i = 0 to drawYears - 1
+                int rOffset = startRow + i
+                int y = array.get(activeYears, nYears - drawYears + i)
+
+                dash.merge_cells(4, rOffset, 5, rOffset)
+                dash.cell(4, rOffset, str.tostring(y), text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+                float rowTotal = 0.0
+                for m = 0 to 11
+                    int y_m = y * 100 + m
+                    float val = nz(monthlyMap.get(y_m))
+                    rowTotal += val
+                    color c = val == 0 ? BACKGROUND : get_heatmap_color(val, maxM, minM)
+                    dash.cell(6 + m, rOffset, val == 0 ? "-" : str.tostring(val, "#.#"), bgcolor=c, text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+                color cTot = rowTotal == 0 ? BACKGROUND : get_heatmap_color(rowTotal, maxM * 3, minM * 3)
+                dash.merge_cells(18, rOffset, 19, rOffset)
+                dash.cell(18, rOffset, str.tostring(rowTotal, "#.#"), bgcolor=cTot, text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+    else
+        float[] allDays = dailyMap.values()
+        float maxD = array.size(allDays) > 0 ? array.max(allDays) : 0.0
+        float minD = array.size(allDays) > 0 ? array.min(allDays) : 0.0
+
+        // Week headers
+        dash.merge_cells(3, startRow, 5, startRow)
+        dash.cell(3, startRow, "Week", text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+        for i = 0 to 6
+            int c = 6 + i * 2
+            dash.merge_cells(c, startRow, c+1, startRow)
+            dash.cell(c, startRow, get_day_name(i), text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+        dash.merge_cells(20, startRow, 22, startRow)
+        dash.cell(20, startRow, "Total", text_color=HEADERS, text_size=size.tiny, text_halign=text.align_center)
+
+        startRow += 1
+
+        int nWeeks = array.size(activeWeeks)
+        int drawWeeks = math.min(nWeeks, 10)
+
+        if drawWeeks > 0
+            for i = 0 to drawWeeks - 1
+                int rOffset = startRow + i
+                int y_w = array.get(activeWeeks, nWeeks - drawWeeks + i)
+                int y = math.floor(y_w / 100)
+                int w = y_w % 100
+
+                dash.merge_cells(3, rOffset, 5, rOffset)
+                dash.cell(3, rOffset, str.tostring(y) + "-W" + str.tostring(w), text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+                float rowTotal = 0.0
+                for d = 0 to 6
+                    int y_w_d = y_w * 100 + d
+                    float val = nz(dailyMap.get(y_w_d))
+                    rowTotal += val
+                    color c = val == 0 ? BACKGROUND : get_heatmap_color(val, maxD, minD)
+                    int col = 6 + d * 2
+                    dash.merge_cells(col, rOffset, col+1, rOffset)
+                    dash.cell(col, rOffset, val == 0 ? "-" : str.tostring(val, "#.#"), bgcolor=c, text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+                color cTot = rowTotal == 0 ? BACKGROUND : get_heatmap_color(rowTotal, maxD * 3, minD * 3)
+                dash.merge_cells(20, rOffset, 22, rOffset)
+                dash.cell(20, rOffset, str.tostring(rowTotal, "#.#"), bgcolor=cTot, text_color=DATA, text_size=size.tiny, text_halign=text.align_center)
+
+//---------------------------------------------------------------------------------------------------------------------}
+// Alertas
+//---------------------------------------------------------------------------------------------------------------------{
+alertcondition(atlasBuy,  "ATLAS BUY  (confluencia)", "ATLAS: cruzamento de alta com feixe alinhado e MTF confirmado")
+alertcondition(atlasSell, "ATLAS SELL (confluencia)", "ATLAS: cruzamento de baixa com feixe alinhado e MTF confirmado")
+alertcondition(squeeze and not squeeze[1], "SQUEEZE iniciado", "ATLAS: feixe comprimido, rompimento proximo")
+alertcondition(kH1 <= osLvl and kH1[1] > osLvl, "StochRSI H1 sobrevendido", "ATLAS: StochRSI H1 entrou em sobrevenda")
+alertcondition(kH1 >= obLvl and kH1[1] < obLvl, "StochRSI H1 sobrecomprado","ATLAS: StochRSI H1 entrou em sobrecompra")
+alertcondition(mtfScore >= 3 and scoreBull >= 3, "MTF forte de ALTA",  "ATLAS: 3+ timeframes alinhados na compra")
+alertcondition(mtfScore >= 3 and scoreBear >= 3, "MTF forte de BAIXA", "ATLAS: 3+ timeframes alinhados na venda")
+
+alertcondition(isLongEntry,  "BT: Entrada LONG",  "Backtester: nova entrada comprada")
+alertcondition(isShortEntry, "BT: Entrada SHORT", "Backtester: nova entrada vendida")

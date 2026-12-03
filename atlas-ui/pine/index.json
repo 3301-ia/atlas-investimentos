@@ -82,6 +82,15 @@
    "sha256": "1baae1e18c0b284ea211f5eaf431fe0edd70a9a5f420decae063e7ec5059727d",
    "linhas": 154,
    "bytes": 8853
+  },
+  {
+   "id": "atlas_v11_universal_backtester",
+   "nome": "ATLAS v11 + Universal Signal Backtester",
+   "arquivo": "pine/atlas_v11_universal_backtester.pine",
+   "descricao": "Fusao ATLAS v10 (feixe, Fibonacci 24 niveis, MTF Score, StochRSI, painel, risco Deriv) com LuxAlgo Universal Signal Backtester (TP/SL 1-3, dashboard, heatmap).",
+   "sha256": "9aa26fd41554c822a7313e85de49c49b5d86198b80e8711b3b068908329c77c9",
+   "linhas": 1165,
+   "bytes": 59660
   }
  ],
  "nucleo": [
