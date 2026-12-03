@@ -68,6 +68,8 @@
               btcdFiltro: false,
               // Sniper Trigger (ZEMA-KAMA Offset): gatilho alternativo de entrada
               sniperFiltro: true,
+              // Institutional 200 Matrix: filtro de tendência macro (EMA 200 vs SMA 199)
+              matrix200Filtro: true,
               // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
               modo: 'simples',            // 'simples' | 'grid'
               gridMaxOrdens: 4,
@@ -179,6 +181,36 @@
     }
     return { kama: kama, er: er };
   }
+  // Institutional 200 Matrix: EMA 200 + SMA 199 + MA 9 (ignição).
+  // Retorna { e200, s199, m9, bull, crossBull, crossBear, m9BreakUp, m9BreakDn }.
+  function matrix200Calc(v, cl) {
+    var n = v.length;
+    var e200 = ema(cl, 200);
+    var s199 = smaCalc(cl, 199);
+    var m9 = ema(cl, 9);
+    var bull = new Array(n).fill(false);
+    var crossBull = new Array(n).fill(false);
+    var crossBear = new Array(n).fill(false);
+    var m9BreakUp = new Array(n).fill(false);
+    var m9BreakDn = new Array(n).fill(false);
+    for (var i = 1; i < n; i++) {
+      if (e200[i] == null || s199[i] == null || m9[i] == null) continue;
+      var top = Math.max(e200[i], s199[i]);
+      var bot = Math.min(e200[i], s199[i]);
+      bull[i] = (e200[i] > s199[i]) && (v[i].close > top);
+      if (i > 0 && e200[i - 1] != null && s199[i - 1] != null) {
+        if (e200[i - 1] <= s199[i - 1] && e200[i] > s199[i]) crossBull[i] = true;
+        if (e200[i - 1] >= s199[i - 1] && e200[i] < s199[i]) crossBear[i] = true;
+      }
+      if (i > 0 && m9[i - 1] != null) {
+        if (m9[i - 1] <= top && m9[i] > top) m9BreakUp[i] = true;
+        if (m9[i - 1] >= bot && m9[i] < bot) m9BreakDn[i] = true;
+      }
+    }
+    return { e200: e200, s199: s199, m9: m9, bull: bull,
+      crossBull: crossBull, crossBear: crossBear,
+      m9BreakUp: m9BreakUp, m9BreakDn: m9BreakDn };
+  }
   function indicadores(v) {
     var cl = v.map(function (x) { return x.close; });
     var e55 = ema(cl, 55), m56 = smaCalc(cl, 56), m89 = smaCalc(cl, 89), e98 = ema(cl, 98), e200 = ema(cl, 200);
@@ -219,6 +251,8 @@
       zema: zemaCalc(cl, 8),
       kamaSniper: kamaRes.kama,
       erSniper: kamaRes.er,
+      // Institutional 200 Matrix: EMA 200 + SMA 199 + MA 9 (ignição) + MTF alignment
+      matrix200: matrix200Calc(v, cl),
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -412,6 +446,20 @@
         if (!(v.close > m.revRsi30[i] + atr * 0.5)) return false;
       }
     }
+    return true;
+  }
+
+  // Institutional 200 Matrix (Camada 8): filtro de tendência macro.
+  // Bloqueia compra se EMA 200 < SMA 199 (estrutura bearish).
+  // Bloqueia venda se EMA 200 > SMA 199 (estrutura bullish).
+  function passaFiltro200Matrix(i, lado) {
+    if (!CFG.matrix200Filtro) return true;
+    var m = S.ind;
+    if (!m || !m.matrix200) return true;
+    var mx = m.matrix200;
+    if (!mx.e200 || !mx.s199 || mx.e200[i] == null || mx.s199[i] == null) return true;
+    if (lado === 1 && mx.e200[i] <= mx.s199[i]) return false;
+    if (lado === -1 && mx.e200[i] >= mx.s199[i]) return false;
     return true;
   }
 
@@ -1217,7 +1265,7 @@
     // ENTRADA INICIAL (camada 1)
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s)) {
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s) && passaFiltro200Matrix(i, s)) {
         var ent = v.close;
         var risco = CFG.stop * atr;
         var layer = { entrada: ent, tamanho: CFG.lote, i: i };
@@ -1307,7 +1355,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s) && passaFiltro200Matrix(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao
