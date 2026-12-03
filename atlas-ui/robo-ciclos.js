@@ -1422,6 +1422,7 @@
       tamanho: totalSize, total: pnl, risco: p.risco, saida: i, lista: [], reentradas: 0,
       motivo: motivo };
     ctx.ciclos.push(q);
+    tgAlert({ type: 'close', side: p.lado, entry: avgPrice, exit: preco, motivo: motivo, total: pnl, r: p.risco ? pnl / (p.risco * totalSize) : 0 });
     ctx.pos = null;
     ctx.marcadores.push({ i: i, preco: preco, lado: p.lado, tipo: motivo });
   }
@@ -1449,6 +1450,7 @@
           alvoBase: ent + s * CFG.gridTpAtrMul * risco,
           revRsi: s === 1 ? (S.ind.revRsi70 ? S.ind.revRsi70[i] : null) : (S.ind.revRsi30 ? S.ind.revRsi30[i] : null)
         };
+        tgAlert({ type: 'entry', side: s, price: ent, gradient: 'grid' });
         return true;
       }
       return true;
