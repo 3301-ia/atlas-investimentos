@@ -70,6 +70,8 @@
               sniperFiltro: true,
               // Institutional 200 Matrix: filtro de tendência macro (EMA 200 vs SMA 199)
               matrix200Filtro: true,
+              // Quantum Tri-TF (Vectra Quantum): Stoch-RSI multi-TF + CVD normalizado + triângulo temporal
+              quantumFiltro: true,
               // GRID (Vectra Imperial Grid): escalonamento no recuo com saída coletiva
               modo: 'simples',            // 'simples' | 'grid'
               gridMaxOrdens: 4,
@@ -211,6 +213,108 @@
       crossBull: crossBull, crossBear: crossBear,
       m9BreakUp: m9BreakUp, m9BreakDn: m9BreakDn };
   }
+  // Quantum Tri-TF: Stoch-RSI (local) + CVD normalizado + triângulo temporal.
+  // Retorna { k, d, rsi, cvdNorm, triTop, triBot, compPct, stochUp, stochDn,
+  //          triUp, triDn, sigBuy, sigSell }.
+  function quantumCalc(v) {
+    var n = v.length;
+    var cl = v.map(function (x) { return x.close; });
+    var rsi = rsiCalc(cl, 14);
+    // stoch rsi local
+    var lo = new Array(n).fill(null), hi = new Array(n).fill(null);
+    for (var i = 0; i < n; i++) {
+      if (i < 13) { lo[i] = rsi[i]; hi[i] = rsi[i]; continue; }
+      var l = rsi[i], h = rsi[i];
+      for (var j = 0; j < 14; j++) { var x = rsi[i - j]; if (x == null) continue; if (x < l) l = x; if (x > h) h = x; }
+      lo[i] = l; hi[i] = h;
+    }
+    var st = new Array(n).fill(50);
+    for (var i = 0; i < n; i++) {
+      if (hi[i] == null || lo[i] == null || hi[i] === lo[i]) { st[i] = 50; continue; }
+      st[i] = (rsi[i] - lo[i]) / (hi[i] - lo[i]) * 100;
+    }
+    var k = new Array(n).fill(50), d = new Array(n).fill(50);
+    // sma 3
+    for (var i = 0; i < n; i++) {
+      var s = 0, c = 0;
+      for (var j = 0; j < 3 && i - j >= 0; j++) { s += st[i - j]; c++; }
+      k[i] = c ? s / c : 50;
+    }
+    for (var i = 0; i < n; i++) {
+      var s = 0, c = 0;
+      for (var j = 0; j < 3 && i - j >= 0; j++) { s += k[i - j]; c++; }
+      d[i] = c ? s / c : 50;
+    }
+    // CVD normalizado
+    var delta = v.map(function (c) { var vol = c.volume || 0; return vol > 0 ? ((c.close - c.low) - (c.high - c.close)) / (c.high - c.low || 1) * vol : 0; });
+    var cvdEma = ema(delta, 4);
+    // stdev 20
+    var cvdNorm = new Array(n).fill(0);
+    for (var i = 0; i < n; i++) {
+      if (i < 19) { cvdNorm[i] = 0; continue; }
+      var m = 0;
+      for (var j = 0; j < 20; j++) m += (cvdEma[i - j] || 0);
+      m /= 20;
+      var sd = 0;
+      for (var j = 0; j < 20; j++) { var dd = (cvdEma[i - j] || 0) - m; sd += dd * dd; }
+      sd = Math.sqrt(sd / 20);
+      var raw = sd !== 0 ? (cvdEma[i] / sd) * 13 : 0;
+      cvdNorm[i] = Math.max(-25, Math.min(25, raw));
+    }
+    // triângulo temporal: pivôs do RSI
+    var pivLen = 8;
+    var ph1b = -1, ph1v = 0, ph2v = 0, pl1b = -1, pl1v = 0, pl2v = 0;
+    var phs = [], pls = [];
+    for (var i = pivLen; i < n - pivLen; i++) {
+      var isPH = true, isPL = true;
+      for (var k2 = 1; k2 <= pivLen; k2++) {
+        if (rsi[i] <= rsi[i - k2] || rsi[i] <= rsi[i + k2]) isPH = false;
+        if (rsi[i] >= rsi[i - k2] || rsi[i] >= rsi[i + k2]) isPL = false;
+      }
+      if (isPH) { phs.push({ b: i, v: rsi[i] }); }
+      if (isPL) { pls.push({ b: i, v: rsi[i] }); }
+    }
+    var triTop = new Array(n).fill(68), triBot = new Array(n).fill(32);
+    var compPct = new Array(n).fill(0);
+    // slopes
+    for (var i = 0; i < n; i++) {
+      // find last two pivots before i
+      var lastPH = null, prevPH = null, lastPL = null, prevPL = null;
+      for (var p = phs.length - 1; p >= 0; p--) { if (phs[p].b <= i) { if (!lastPH) lastPH = phs[p]; else if (!prevPH) { prevPH = phs[p]; break; } } }
+      for (var p = pls.length - 1; p >= 0; p--) { if (pls[p].b <= i) { if (!lastPL) lastPL = pls[p]; else if (!prevPL) { prevPL = pls[p]; break; } } }
+      var upSlope = -0.15, dnSlope = 0.15;
+      if (lastPH && prevPH && lastPH.b !== prevPH.b) upSlope = Math.min((lastPH.v - prevPH.v) / (lastPH.b - prevPH.b), -0.06);
+      if (lastPL && prevPL && lastPL.b !== prevPL.b) dnSlope = Math.max((lastPL.v - prevPL.v) / (lastPL.b - prevPL.b), 0.06);
+      var tt = lastPH ? lastPH.v + upSlope * (i - lastPH.b) : 68;
+      var bb = lastPL ? lastPL.v + dnSlope * (i - lastPL.b) : 32;
+      triTop[i] = tt; triBot[i] = bb;
+      if (lastPH && lastPL) {
+        var denom = dnSlope - upSlope;
+        var apexB = denom !== 0 ? Math.round((lastPH.v - upSlope * lastPH.b - (lastPL.v - dnSlope * lastPL.b)) / denom) : i + 12;
+        apexB = Math.max(i + 1, Math.min(i + 40, apexB));
+        var startB = Math.min(lastPH.b, lastPL.b);
+        var tot = Math.max(1, apexB - startB);
+        compPct[i] = Math.min(100, Math.max(0, ((i - startB) / tot) * 100));
+      }
+    }
+    // sinais
+    var stochUp = new Array(n).fill(false), stochDn = new Array(n).fill(false);
+    var triUp = new Array(n).fill(false), triDn = new Array(n).fill(false);
+    var sigBuy = new Array(n).fill(false), sigSell = new Array(n).fill(false);
+    for (var i = 1; i < n; i++) {
+      stochUp[i] = (k[i] > d[i] && k[i - 1] <= d[i - 1]) && k[i] < 78;
+      stochDn[i] = (k[i] < d[i] && k[i - 1] >= d[i - 1]) && k[i] > 22;
+      triUp[i] = (rsi[i] > triTop[i]) || (rsi[i] > 50 && rsi[i] > rsi[i - 1]);
+      triDn[i] = (rsi[i] < triBot[i]) || (rsi[i] < 50 && rsi[i] < rsi[i - 1]);
+      var bullScore = (rsi[i] > 50 && k[i] >= d[i]) ? 1 : 0; // local only
+      var bearScore = (rsi[i] < 50 && k[i] <= d[i]) ? 1 : 0;
+      sigBuy[i] = stochUp[i] && triUp[i] && (cvdNorm[i] > 0) && (bullScore >= 1);
+      sigSell[i] = stochDn[i] && triDn[i] && (cvdNorm[i] < 0) && (bearScore >= 1);
+    }
+    return { k: k, d: d, rsi: rsi, cvdNorm: cvdNorm, triTop: triTop, triBot: triBot,
+      compPct: compPct, stochUp: stochUp, stochDn: stochDn, triUp: triUp, triDn: triDn,
+      sigBuy: sigBuy, sigSell: sigSell };
+  }
   function indicadores(v) {
     var cl = v.map(function (x) { return x.close; });
     var e55 = ema(cl, 55), m56 = smaCalc(cl, 56), m89 = smaCalc(cl, 89), e98 = ema(cl, 98), e200 = ema(cl, 200);
@@ -253,6 +357,8 @@
       erSniper: kamaRes.er,
       // Institutional 200 Matrix: EMA 200 + SMA 199 + MA 9 (ignição) + MTF alignment
       matrix200: matrix200Calc(v, cl),
+      // Quantum Tri-TF: Stoch-RSI + CVD normalizado + triângulo temporal
+      quantum: quantumCalc(v),
       // base de médias do painel, na ordem em que elas seguram o preço
       ma55: e55, ma56: m56, ma89: m89, ma98: e98, ma200: e200,
       base: [
@@ -447,6 +553,30 @@
       }
     }
     return true;
+  }
+
+  // Quantum Tri-TF (Camada 9): filtro baseado no Pine Script Vectra Quantum.
+  // Bloqueia entrada se o sinal triangulado (Stoch-RSI + CVD + triângulo) não
+  // confirma o lado. Local: usa Stoch-RSI local + CVD normalizado + triângulo.
+  function passaFiltroQuantum(i, lado) {
+    if (!CFG.quantumFiltro) return true;
+    var m = S.ind;
+    if (!m || !m.quantum) return true;
+    var q = m.quantum;
+    if (lado === 1) return !!q.sigBuy[i];
+    if (lado === -1) return !!q.sigSell[i];
+    return true;
+  }
+
+  // Scoring: todos os filtros de qualidade votam; entrada se a maioria (>= metade)
+  // confirmar o lado. Evita bloqueio total por um único filtro (que zerava os
+  // sinais ao vivo) mantendo todos os 30+ indicadores participando.
+  function passaScore(i, lado) {
+    var fp = 0, ft = 0;
+    function conta(fn) { ft++; if (fn(i, lado)) fp++; }
+    conta(passaFiltroConfluencia); conta(passaFiltroGann); conta(passaFiltroFVG);
+    conta(passaFiltroSniper); conta(passaFiltro200Matrix); conta(passaFiltroQuantum);
+    return ft === 0 ? true : (fp >= Math.ceil(ft / 2));
   }
 
   // Institutional 200 Matrix (Camada 8): filtro de tendência macro.
@@ -831,6 +961,18 @@
     if (CFG.sinal === 'supertrend3' && typeof window.supertrendDir === 'function') return window.supertrendDir(v, 14, 3);
     if (CFG.sinal === 'imperial') return dirImperial;
     if (CFG.sinal === 'confluencia' && typeof window.confluenciaDir === 'function') return window.confluenciaDir(v, { nivel: 3 }, dirImperial);
+    if (CFG.sinal === 'quantum') {
+      var qd = indicadores(v).quantum;
+      if (qd && qd.sigBuy && qd.sigSell) {
+        var out = new Array(v.length).fill(0);
+        for (var qi = 0; qi < v.length; qi++) {
+          if (qd.sigBuy[qi]) out[qi] = 1;
+          else if (qd.sigSell[qi]) out[qi] = -1;
+        }
+        return out;
+      }
+      return null;
+    }
     // CASCATA: quem governa é o cruzamento das EMA 8 x 16 no tempo base, e o
     // mesmo cruzamento precisa estar vivo nos micro-tempos abaixo dele. É o
     // desenho do CONFLUATOR: as EMAs 8/16 andam entre as médias maiores e o
@@ -1265,7 +1407,7 @@
     // ENTRADA INICIAL (camada 1)
     if (!p) {
       var s = sinalEm(i);
-      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s) && passaFiltro200Matrix(i, s)) {
+      if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaScore(i, s)) {
         var ent = v.close;
         var risco = CFG.stop * atr;
         var layer = { entrada: ent, tamanho: CFG.lote, i: i };
@@ -1355,7 +1497,7 @@
     var abriuAgora = false;
     if (!p) {
       var s = sinalEm(i);
-             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaFiltroConfluencia(i, s) && passaFiltroGann(i, s) && passaFiltroFVG(i, s) && passaFiltroSniper(i, s) && passaFiltro200Matrix(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
+             if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaScore(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
     // a posicao nasce no fechamento desta vela: o range dela ja passou, entao
@@ -1872,7 +2014,7 @@
       ' <label class="rc-campo"><span>ativo</span><select class="rc-sel" id="rc-ativo"><option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option><option value="ZECUSDT">ZEC</option></select></label>',
       ' <label class="rc-campo"><span>tempo</span><select class="rc-sel" id="rc-tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></label>',
       ' <label class="rc-campo"><span>lote</span><select class="rc-sel" id="rc-lote"><option value="0.01">0,01</option><option value="0.03">0,03</option><option value="0.06">0,06</option></select></label>',
-      ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="emasmtf">EMAs MTF (pilha 8/16/55/56/89/98/200)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
+      ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="emasmtf">EMAs MTF (pilha 8/16/55/56/89/98/200)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="quantum">Quantum Tri-TF (Stoch-RSI + CVD)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
       ' <label class="rc-campo"><span>limiar MTF</span><select class="rc-sel" id="rc-limiar"><option value="0.5">0,5</option><option value="0.6" selected>0,6</option><option value="0.7">0,7</option></select></label>',
       ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
       ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
