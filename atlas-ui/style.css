@@ -1190,6 +1190,7 @@ tr.gold-selected td{background:rgba(245,166,35,.06);}
 .ind-card-cat.cat-overlay { background: rgba(0,229,255,0.12); color: #00e5ff; }
 .ind-card-cat.cat-subpane { background: rgba(255,145,0,0.12); color: #ff9100; }
 .ind-card-cat.cat-mtf { background: rgba(124,77,255,0.12); color: #7c4dff; }
+.ind-card-cat.cat-audit { background: rgba(0,200,120,0.14); color: #00b871; }
 .ind-card-desc {
   font-size: 10.5px;
   color: var(--t2);
@@ -1697,4 +1698,94 @@ tr.gold-selected td{background:rgba(245,166,35,.06);}
   .logo-sub {
     display: none;
   }
+}
+
+/* ── cards do modal de indicadores: visual mais moderno (2026-12) ──────── */
+.ind-card-row {
+  border-radius: 14px;
+  padding: 11px 13px;
+  gap: 10px;
+  background: linear-gradient(180deg, var(--bg2), var(--bg));
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.12s;
+}
+.ind-card-row:hover {
+  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.8);
+  transform: translateY(-1px);
+}
+.ind-card-row.is-active {
+  border-left: 1px solid var(--accent);
+  border-color: rgba(55, 124, 252, 0.35);
+  background: linear-gradient(180deg, rgba(55, 124, 252, 0.06), var(--bg2));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ind-card-ico {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg4);
+  color: var(--t2);
+  align-self: flex-start;
+}
+.ind-card-ico svg {
+  width: 16px;
+  height: 16px;
+}
+.ind-card-ico.cat-overlay { background: rgba(0, 229, 255, 0.12); color: #00e5ff; }
+.ind-card-ico.cat-subpane { background: rgba(255, 145, 0, 0.13); color: #ff9100; }
+.ind-card-ico.cat-mtf { background: rgba(124, 77, 255, 0.15); color: #a98bff; }
+.ind-card-ico.cat-audit { background: rgba(0, 200, 120, 0.14); color: #00d68f; }
+.ind-card-title-row {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.ind-card-cat {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+}
+.ind-status-badge {
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+.ind-card-desc {
+  line-height: 1.45;
+}
+.ind-eye-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--bg2);
+}
+.ind-eye-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.ind-toggle-btn {
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+.ind-toggle-btn.btn-active {
+  box-shadow: 0 6px 16px -8px rgba(55, 124, 252, 0.8);
+}
+
+/* ícones de linha nas abas do dock e da mesa (mesmo traço, mesmo peso) */
+.vx-aba .vx-aba-ico,
+.vx-mesa-aba .vx-aba-ico,
+#vx-mesa-abrir .vx-aba-ico {
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  flex: 0 0 auto;
+}
+.vx-aba .vx-aba-ico {
+  opacity: 0.9;
+}
+.vx-aba[aria-selected="true"] .vx-aba-ico {
+  opacity: 1;
 }

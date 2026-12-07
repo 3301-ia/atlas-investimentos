@@ -9,15 +9,34 @@
   if (window.__vxLayout) return;
   window.__vxLayout = true;
 
+  /* Um jogo unico de icones de linha: a barra misturava emoji (🛡 ⚔ 🤖 🗄)
+     com glifos geometricos (◉ ◈ ◇ ●), cada um de um peso e de um tamanho, e
+     era isso que deixava as abas com cara de colagem. */
+  var IC = {
+    mercado: '<path d="M3 17l5-6 4 4 4-7 5 6"/><path d="M3 21h18"/>',
+    vigia: '<path d="M12 3l7 3v6c0 4.2-3 7.5-7 9-4-1.5-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+    imperial: '<path d="M5 4l3 6h8l3-6"/><path d="M5 4v5a7 7 0 0 0 14 0V4"/><path d="M12 16v5"/><path d="M8 21h8"/>',
+    consenso: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+    deriv: '<path d="M3 17l6-6 4 4 8-8"/><path d="M21 7v5h-5"/>',
+    rsi: '<path d="M4 4v16h16"/><path d="M7 15l3-4 3 2 4-6"/>',
+    ciclos: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+    vivo: '<path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="1.8"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/>',
+    dados: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>'
+  };
+  function iconeTab(chave) {
+    return '<svg class="vx-aba-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[chave] || '') + '</svg>';
+  }
+
   var CARTOES = [
-    { id: 'vg-card', aba: 'Vigia', icone: '🛡' },
-    { id: 'imperial-card', aba: 'Imperial', icone: '⚔' },
-    { id: 'consenso-card', aba: 'Consenso', icone: '◈' },
-    { id: 'deriv-card', aba: 'Deriv', icone: '◇' },
-    { id: 'rsi-matrix-card', aba: 'RSI Matrix', icone: '🔷' },
-    { id: 'robo-ciclos-card', aba: 'Ciclos', icone: '🤖' },
-    { id: 'robo-vivo-card', aba: 'Ao vivo', icone: '●' },
-    { id: 'impressor-card', aba: 'Dados', icone: '🗄' }
+    { id: 'vg-card', aba: 'Vigia', icone: 'vigia' },
+    { id: 'imperial-card', aba: 'Imperial', icone: 'imperial' },
+    { id: 'consenso-card', aba: 'Consenso', icone: 'consenso' },
+    { id: 'deriv-card', aba: 'Deriv', icone: 'deriv' },
+    { id: 'rsi-matrix-card', aba: 'RSI Matrix', icone: 'rsi' },
+    { id: 'robo-ciclos-card', aba: 'Ciclos', icone: 'ciclos' },
+    { id: 'robo-vivo-card', aba: 'Ao vivo', icone: 'vivo' },
+    { id: 'impressor-card', aba: 'Dados', icone: 'dados' }
   ];
   var PRIMARIOS = ['inicio', 'codigo', 'vigia', 'estudos', 'imperial', 'consenso', 'rsi matrix', 'analise', 'alertas'];
 
@@ -68,11 +87,11 @@
   }
 
   function montarAbas() {
-    var lista = [{ chave: 'mercado', rotulo: 'Mercado', icone: '◉' }];
+    var lista = [{ chave: 'mercado', rotulo: 'Mercado', icone: 'mercado' }];
     CARTOES.forEach(function (c) { lista.push({ chave: c.id, rotulo: c.aba, icone: c.icone }); });
     abas.innerHTML = lista.map(function (t) {
       return '<button type="button" class="vx-aba" role="tab" data-aba="' + t.chave + '" aria-selected="' +
-        (t.chave === abaAtiva ? 'true' : 'false') + '">' + t.icone + ' ' + t.rotulo + '</button>';
+        (t.chave === abaAtiva ? 'true' : 'false') + '">' + iconeTab(t.icone) + '<span>' + t.rotulo + '</span></button>';
     }).join('');
     abas.addEventListener('click', function (ev) {
       var b = ev.target.closest('.vx-aba');
@@ -113,7 +132,7 @@
     // espreme na coluna; a classe vx-overlay é a lista de exceção dele e diz
     // que este atalho é de tela cheia, não um painel para empilhar
     b.className = 'vx-overlay';
-    b.textContent = '🤖 Robô em papel';
+    b.innerHTML = iconeTab('ciclos') + '<span>Robô em papel</span>';
     b.title = 'abrir o robô em tela cheia (histórico e livro)';
     b.addEventListener('click', function () { abrirMesa('robo-ciclos-card'); });
     document.body.appendChild(b);
@@ -133,8 +152,8 @@
       '<div class="vx-mesa-topo">' +
         '<span class="vx-mesa-titulo">Robô em papel</span>' +
         '<div class="vx-mesa-abas" role="tablist">' +
-          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-ciclos-card">🤖 Ciclos</button>' +
-          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-vivo-card">● Ao vivo</button>' +
+          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-ciclos-card">' + iconeTab('ciclos') + '<span>Ciclos</span></button>' +
+          '<button type="button" class="vx-aba vx-mesa-aba" role="tab" data-aba="robo-vivo-card">' + iconeTab('vivo') + '<span>Ao vivo</span></button>' +
         '</div>' +
         '<button type="button" class="vx-mesa-voltar" id="vx-mesa-voltar">‹ voltar ao gráfico</button>' +
       '</div>' +

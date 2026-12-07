@@ -1,0 +1,223 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 12373 >>
+stream
+BT /F2 16 Tf 0.78 0.63 0 rg 36.00 800.00 Td (VECTRA · LIVRO DO ROBÔ EM PAPEL) Tj ET
+BT /F1 8.5 Tf 0.35 0.37 0.4 rg 36.00 780.00 Td (BTC/USDT · 15m · alvo ATR · trava alvo 0,8R · trava sem stop · filtro base a favor · proteção stop vira trava · sinal emasmtf \(limiar 0,6\)) Tj ET
+BT /F1 8.5 Tf 0.35 0.37 0.4 rg 36.00 766.00 Td (período 19/04 21:00 a 01/12 19:15 · 91770 velas · 955,9 dias · fechamento 60.208,80) Tj ET
+0.8 0.8 0.8 RG 0.8 w 36 756.00 m 559 756.00 l S
+0.965 0.968 0.973 rg 36 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 44.00 720.00 Td (CICLOS) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 44.00 705.00 Td (11) Tj ET
+0.965 0.968 0.973 rg 123.16666666666667 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 131.17 720.00 Td (ACERTO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 131.17 705.00 Td (90,9%) Tj ET
+0.965 0.968 0.973 rg 210.33333333333334 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 218.33 720.00 Td (ACUMULADO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 218.33 705.00 Td (+30,55) Tj ET
+0.965 0.968 0.973 rg 297.5 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 305.50 720.00 Td (CUSTOS) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 305.50 705.00 Td (-6,61) Tj ET
+0.965 0.968 0.973 rg 384.6666666666667 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 392.67 720.00 Td (LÍQUIDO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 392.67 705.00 Td (+23,94) Tj ET
+0.965 0.968 0.973 rg 471.83333333333337 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 479.83 720.00 Td (QUEDA MÁX.) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 479.83 705.00 Td (-0,00) Tj ET
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 680.00 Td (DISTRIBUIÇÃO) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 668.00 Td (ganhos / perdas) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 260.54 668.00 Td (10 / 1) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 668.00 Td (soma dos ganhos) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 522.04 668.00 Td (+30,55) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 656.00 Td (soma das perdas) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 264.70 656.00 Td (+0,00) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 656.00 Td (travas abertas na escada) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 542.84 656.00 Td (0) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 644.00 Td (rearmes \(até 4 por ciclo\)) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 281.34 644.00 Td (0) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 644.00 Td (maior ganho / maior perda) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 492.92 644.00 Td (+7,52 / +0,00) Tj ET
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 806.00 Td (TODAS AS OPERAÇÕES) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 36.00 792.00 Td (#) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 56.00 792.00 Td (ENTRADA) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 130.00 792.00 Td (LADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 178.82 792.00 Td (ENTRADA US$) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 241.58 792.00 Td (SAÍDA US$) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 272.00 792.00 Td (MOTIVO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 368.62 792.00 Td (R) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 387.58 792.00 Td (RESULTADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 451.10 792.00 Td (ACUM.) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 479.86 792.00 Td (TRV) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 503.10 792.00 Td (REARM) Tj ET
+0.7 0.7 0.7 RG 0.6 w 36 788.00 m 559 788.00 l S
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 778.00 Td (1) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 778.00 Td (21/06 18:15) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 778.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 175.44 778.00 Td (101.771,50) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 231.44 778.00 Td (101.020,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 778.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 778.00 Td (2,50) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 778.00 Td (+7,52) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 447.72 778.00 Td (+7,52) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 778.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 778.00 Td (0) Tj ET
+0.972 0.975 0.98 rg 32 761.00 531 13 re f
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 765.00 Td (2) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 765.00 Td (07/12 10:15) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 765.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 765.00 Td (88.884,10) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 765.00 Td (88.828,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 765.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 765.00 Td (0,27) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 765.00 Td (+0,56) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 447.72 765.00 Td (+8,08) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 765.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 765.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 752.00 Td (3) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 752.00 Td (18/01 21:00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 752.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 752.00 Td (92.399,10) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 752.00 Td (92.086,90) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 752.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 752.00 Td (0,90) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 752.00 Td (+3,12) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 752.00 Td (+11,20) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 752.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 752.00 Td (0) Tj ET
+0.972 0.975 0.98 rg 32 735.00 531 13 re f
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 739.00 Td (4) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 739.00 Td (17/02 11:30) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 739.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 739.00 Td (67.067,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 739.00 Td (66.676,10) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 739.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 739.00 Td (1,23) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 739.00 Td (+3,91) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 739.00 Td (+15,11) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 739.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 739.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 726.00 Td (5) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 726.00 Td (07/03 23:45) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 726.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 726.00 Td (66.894,80) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 726.00 Td (66.804,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 726.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 726.00 Td (0,46) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 726.00 Td (+0,91) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 726.00 Td (+16,02) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 726.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 726.00 Td (0) Tj ET
+0.972 0.975 0.98 rg 32 709.00 531 13 re f
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 713.00 Td (6) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 713.00 Td (23/06 03:15) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 713.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 713.00 Td (62.740,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 713.00 Td (62.638,40) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 713.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 713.00 Td (0,47) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 713.00 Td (+1,02) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 713.00 Td (+17,03) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 713.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 713.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 700.00 Td (7) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 700.00 Td (25/06 10:45) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 700.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 700.00 Td (58.248,40) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 700.00 Td (58.248,40) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 700.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 700.00 Td (0,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 700.00 Td (+0,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 700.00 Td (+17,03) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 700.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 700.00 Td (0) Tj ET
+0.972 0.975 0.98 rg 32 683.00 531 13 re f
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 687.00 Td (8) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 687.00 Td (26/07 18:15) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 687.00 Td (compra) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 687.00 Td (64.788,80) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 687.00 Td (64.821,10) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 687.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 687.00 Td (0,46) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 687.00 Td (+0,32) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 687.00 Td (+17,35) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 687.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 687.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 674.00 Td (9) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 674.00 Td (10/09 09:30) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 674.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 674.00 Td (77.104,20) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 674.00 Td (76.634,30) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 674.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 674.00 Td (2,19) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 674.00 Td (+4,70) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 674.00 Td (+22,05) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 674.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 674.00 Td (0) Tj ET
+0.972 0.975 0.98 rg 32 657.00 531 13 re f
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 661.00 Td (10) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 661.00 Td (17/10 18:15) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 661.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 661.00 Td (81.084,70) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 661.00 Td (80.751,00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 661.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 661.00 Td (2,87) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 661.00 Td (+3,34) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 661.00 Td (+25,39) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 661.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 661.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 36.00 648.00 Td (11) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 56.00 648.00 Td (14/11 11:00) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 130.00 648.00 Td (venda) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 179.50 648.00 Td (66.427,50) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 235.50 648.00 Td (65.911,50) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 272.00 648.00 Td (reversão) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 355.78 648.00 Td (2,07) Tj ET
+BT /F1 7.8 Tf 0.12 0.48 0.3 rg 397.72 648.00 Td (+5,16) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 443.66 648.00 Td (+30,55) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 485.94 648.00 Td (0) Tj ET
+BT /F1 7.8 Tf 0.12 0.13 0.15 rg 515.94 648.00 Td (0) Tj ET
+0.7 0.7 0.7 RG 0.6 w 36 637.00 m 559 637.00 l S
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 617.00 Td (POR QUE CADA OPERAÇÃO FECHOU) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 36.00 603.00 Td (MOTIVO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 348.58 603.00 Td (OPERAÇÕES) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 438.58 603.00 Td (RESULTADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 525.20 603.00 Td (% DO TOTAL) Tj ET
+BT /F1 8 Tf 0.12 0.13 0.15 rg 36.00 591.00 Td (reversão) Tj ET
+BT /F1 8 Tf 0.12 0.13 0.15 rg 370.68 591.00 Td (11) Tj ET
+BT /F2 8 Tf 0.12 0.48 0.3 rg 444.04 591.00 Td (+30,55) Tj ET
+BT /F1 8 Tf 0.12 0.13 0.15 rg 534.04 591.00 Td (100,0%) Tj ET
+BT /F1 7 Tf 0.45 0.47 0.5 rg 36.00 573.00 Td (Custo aplicado: 0,04% do nocional + 1 tick por fill \(6,61 no período\). Resultado do ciclo inclui principal, escada de travas e a contra-ordem de proteção.) Tj ET
+BT /F1 7 Tf 0.45 0.47 0.5 rg 36.00 563.00 Td (Execução em papel: entrada no fechamento da vela, stop/alvo no preço da ordem, sem gap nem slippage além de 1 tick.) Tj ET
+BT /F1 7.5 Tf 0.55 0.57 0.6 rg 36.00 22.00 Td (VECTRA · livro do robô em papel · página 1 de 1) Tj ET
+BT /F1 7.5 Tf 0.55 0.57 0.6 rg 481.00 22.00 Td (02/12/2026, 20:52:18) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+12876
+%%EOF

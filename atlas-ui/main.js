@@ -9176,17 +9176,21 @@ function aplicaBarraDesenho(){
   const btn = document.getElementById('tool-collapse');
   if(bar) bar.classList.toggle('recolhida', barraRecolhida);
   if(btn){
-    btn.innerHTML = (barraRecolhida ? '\u25B6' : '\u25C0')
-      + '<span class="tool-tip">' + (barraRecolhida ? 'Abrir a barra' : 'Recolher a barra')
-      + '</span>';
+    // o ícone é um SVG: quem vira é a seta por CSS, sem reescrever o botão
+    // (innerHTML aqui apagava o desenho e o botão virava um triângulo de texto)
+    const dica = btn.querySelector('.tool-tip');
+    if(dica) dica.textContent = barraRecolhida ? 'Abrir a barra' : 'Recolher a barra';
+    btn.setAttribute('aria-label', barraRecolhida ? 'Abrir a barra' : 'Recolher a barra');
   }
   const olho = document.getElementById('tool-hide-draw');
   if(olho){
+    // mesmo cuidado do punho: o olho é SVG e o traço diagonal aparece pela
+    // classe .olho-off, em vez de trocar o emoji do conteúdo
     olho.classList.toggle('olho-off', !desenhosVisiveis);
-    olho.innerHTML = (desenhosVisiveis ? '\uD83D\uDC41' : '\uD83D\uDEAB')
-      + '<span class="tool-tip">' + (desenhosVisiveis
-          ? 'Esconder os desenhos (sem apagar)' : 'Mostrar os desenhos de novo')
-      + '</span>';
+    const dicaOlho = olho.querySelector('.tool-tip');
+    const rotulo = desenhosVisiveis ? 'Esconder os desenhos (sem apagar)' : 'Mostrar os desenhos de novo';
+    if(dicaOlho) dicaOlho.textContent = rotulo;
+    olho.setAttribute('aria-label', rotulo);
   }
   const btnToolVol = document.getElementById('tool-volume');
   const btnTopVol = document.getElementById('btn-volume-top');
@@ -21676,6 +21680,16 @@ let magnetOn = false;
 let drawStore = {};          // chave: SIMBOLO_TF -> lista de desenhos
 let dragDraw = null;         // desenho em andamento (clique -> arrasta -> solta)
 let isDragging = false;
+// ── SELEÇÃO E ARRASTE ────────────────────────────────────────────────────
+// Antes a única interação com um desenho pronto era desenhar outro ou apagar
+// o item inteiro no borracha. Agora o cursor pega o desenho, mostra as alças
+// nos pontos de ancoragem e move (ou estica) sem perder o tempo/preço dele.
+let selectedDraw = null;   // desenho escolhido no cursor
+let hoverDraw = null;      // desenho sob o mouse (realce leve)
+let dragSel = null;        // desenho sendo arrastado
+let dragSelMode = null;    // 'move' | 'p0' | 'p1'
+let dragSelStart = null;   // ponto inicial do arraste (tempo/preço)
+let dragSelOrig = null;    // cópia dos pontos antes do arraste
 const TWO_POINT = ['ray','rect','fibbo','fibretr'];
 const FREEHAND = ['pencil']; // traco livre: clica, arrasta, solta — captura varios pontos
 const PENCIL_MAX = 3; // mantem so os ultimos 3 tracos de lapis por simbolo/timeframe
@@ -21700,6 +21714,7 @@ function initDrawingTools(){
   document.getElementById('tool-clear').addEventListener('click',()=>{
     drawStore[storeKey()] = [];
     dragDraw = null; isDragging = false;
+    selectedDraw = null; hoverDraw = null;
     redrawDrawings();
   });
   document.getElementById('tool-undo').addEventListener('click',undoDrawing);
@@ -21707,7 +21722,8 @@ function initDrawingTools(){
   magBtn.addEventListener('click',()=>{
     magnetOn = !magnetOn;
     magBtn.classList.toggle('magnet-on',magnetOn);
-    magBtn.querySelector('.tool-tip').textContent = `Ima OHLC: ${magnetOn?'ON':'OFF'}`;
+    const magTip = magBtn.querySelector('.tool-tip');
+    if(magTip) magTip.textContent = `Ima OHLC: ${magnetOn?'ON':'OFF'}`;
   });
 
   const colorSw = document.getElementById('tool-color-sw');
@@ -21727,13 +21743,37 @@ function initDrawingTools(){
 
   dCanvas.addEventListener('mousedown',onCanvasDown);
   dCanvas.addEventListener('mousemove',onCanvasMove);
+  dCanvas.addEventListener('mouseleave',()=>{ if(hoverDraw){ hoverDraw=null; redrawDrawings(); } });
   window.addEventListener('mouseup',onCanvasUp);
+  // seleção/arraste no cursor: escuta o contêiner do gráfico em captura e só
+  // barra o evento quando o clique acerta um desenho ou uma alça
+  const areaGrafico = document.getElementById('chart');
+  if(areaGrafico){
+    areaGrafico.addEventListener('mousedown',onChartDownCapture,true);
+    areaGrafico.addEventListener('mousemove',onChartHover,{passive:true});
+  }
+  window.addEventListener('mousemove',onSelMove);
+  window.addEventListener('mouseup',onSelUp);
   dCanvas.addEventListener('mouseleave',()=>{
     if(isDragging){ /* mantem o arrasto ativo mesmo se sair do canvas por um instante */ }
   });
 
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){dragDraw=null;isDragging=false;setTool('cursor');}
+    const alvo=e.target||document.activeElement;
+    const digitando=!!alvo&&/^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName||'');
+    if(e.key==='Escape'){
+      dragDraw=null; isDragging=false;
+      if(!limparSelecao()) setTool('cursor');
+      else if(activeTool!=='cursor') setTool('cursor');
+    }
+    if((e.key==='Delete'||e.key==='Backspace') && selectedDraw && !digitando){
+      e.preventDefault(); apagarSelecionado();
+    }
+    // Enter num texto selecionado reabre a edição, sem precisar apagar e refazer
+    if(e.key==='Enter' && selectedDraw && selectedDraw.type==='text' && !digitando){
+      const novo=prompt('Texto:', selectedDraw.text||'');
+      if(novo!=null){ selectedDraw.text=novo.trim()||selectedDraw.text; redrawDrawings(); }
+    }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoDrawing();}
   });
 
@@ -21820,6 +21860,11 @@ function startDrawSyncLoop(){
 function setTool(tool){
   activeTool = tool;
   dragDraw = null; isDragging = false;
+  dragSel = null; dragSelMode = null; dragSelStart = null; dragSelOrig = null;
+  if(tool!=='cursor'){ selectedDraw = null; }
+  hoverDraw = null;
+  const areaGrafico = document.getElementById('chart');
+  if(areaGrafico) areaGrafico.style.cursor = '';
   document.querySelectorAll('.tool-btn[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===tool));
   dCanvas.className = tool==='cursor' ? '' : `armed tool-${tool}`;
   redrawDrawings();
@@ -21952,7 +21997,214 @@ function snapOHLC(time,raw){
     .sort((a,b)=>a.d-b.d)[0].v;
 }
 
+// ── ÂNCORAS: o arraste anda em ÍNDICE de vela ─────────
+// Somar segundos soltos criaria tempos que não existem no gráfico, e o t2x
+// não teria como projetar — a linha desaparecia. Movendo por índice e
+// voltando para o tempo da vela, o desenho nunca perde a âncora.
+function candleIndexNear(t){
+  if(!candles||!candles.length) return -1;
+  let lo=0, hi=candles.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(candles[mid].time<t) lo=mid+1; else hi=mid; }
+  if(lo>0 && Math.abs(candles[lo-1].time-t) <= Math.abs(candles[lo].time-t)) return lo-1;
+  return lo;
+}
+function anchorIdx(t){
+  if(t==null) return -1;
+  return candleIndexNear(t);
+}
+function timeAtIndex(i){
+  if(!candles||!candles.length) return null;
+  const k=Math.max(0,Math.min(candles.length-1,Math.round(i)));
+  return candles[k].time;
+}
+function pontosDe(d){
+  if(!d) return [];
+  if(d.type==='pencil') return d.points||[];
+  const ps=[d.p0];
+  if(d.p1) ps.push(d.p1);
+  return ps.filter(Boolean);
+}
+function copiarPontos(d){ return pontosDe(d).map(p=>({time:p.time,price:p.price})); }
+
+// alças visíveis: nas pontas das formas de dois pontos, na borda do preço
+// (horizontal) e no topo (vertical). O lápis move inteiro, sem alça.
+function alcasDe(d){
+  const arr=[];
+  if(!d || d.type==='pencil') return arr;
+  const x0=t2x(d.p0.time), y0=p2y(d.p0.price);
+  if(d.type==='horizontal'){
+    if(y0!=null) arr.push({modo:'p0',x:plotWidth()-12,y:y0});
+    return arr;
+  }
+  if(d.type==='vertical'){
+    if(x0!=null) arr.push({modo:'p0',x:x0,y:14});
+    return arr;
+  }
+  if(x0!=null&&y0!=null) arr.push({modo:'p0',x:x0,y:y0});
+  if(d.p1){
+    const x1=t2x(d.p1.time), y1=p2y(d.p1.price);
+    if(x1!=null&&y1!=null) arr.push({modo:'p1',x:x1,y:y1});
+  }
+  return arr;
+}
+function alcaEm(x,y,tol){
+  const arr=alcasDe(selectedDraw);
+  for(let i=0;i<arr.length;i++) if(Math.hypot(x-arr[i].x,y-arr[i].y)<=tol) return arr[i].modo;
+  return null;
+}
+function desenhoEm(x,y,tol){
+  const arr=drawings();
+  for(let i=arr.length-1;i>=0;i--){ if(hitTest(arr[i],x,y,tol)) return arr[i]; }
+  return null;
+}
+// Move o desenho inteiro mantendo o vão entre os pontos (não deforma).
+function moverSelecionado(pt){
+  if(!dragSel||!dragSelStart||!dragSelOrig) return;
+  const idx0=anchorIdx(dragSelStart.time), idxAgora=anchorIdx(pt.time);
+  if(idx0<0||idxAgora<0) return;
+  const dIdx=idxAgora-idx0, dPreco=pt.price-dragSelStart.price;
+  const pontos=pontosDe(dragSel);
+  dragSelOrig.forEach((orig,i)=>{
+    const alvo=pontos[i]; if(!alvo) return;
+    const t=timeAtIndex(anchorIdx(orig.time)+dIdx);
+    if(t!=null) alvo.time=t;
+    alvo.price=orig.price+dPreco;
+  });
+}
+// Estica só a alça puxada; o preço encaixa no OHLC quando o ímã está ligado.
+function puxarAlca(pt){
+  if(!dragSel) return;
+  const alvo = dragSelMode==='p1' ? dragSel.p1 : dragSel.p0;
+  if(!alvo) return;
+  const t=timeAtIndex(anchorIdx(pt.time));
+  if(t!=null) alvo.time=t;
+  alvo.price = magnetOn ? snapOHLC(alvo.time, pt.price) : pt.price;
+}
+function iniciarArrasteSel(modo,pt){
+  if(!selectedDraw) return;
+  dragSel=selectedDraw; dragSelMode=modo;
+  dragSelStart={time:pt.time,price:pt.price};
+  dragSelOrig=copiarPontos(dragSel);
+  document.body.style.cursor='grabbing';
+}
+function apagarSelecionado(){
+  if(!selectedDraw) return false;
+  const arr=drawings();
+  const i=arr.indexOf(selectedDraw);
+  if(i>=0) arr.splice(i,1);
+  selectedDraw=null; hoverDraw=null;
+  redrawDrawings();
+  return true;
+}
+function limparSelecao(){
+  if(!selectedDraw && !hoverDraw) return false;
+  selectedDraw=null; hoverDraw=null;
+  redrawDrawings();
+  return true;
+}
+
+// ── EVENTOS DO CURSOR ────────────────────────────────
+// O canvas só "arma" quando há ferramenta de desenho ativa, então no cursor
+// os cliques ficam com o gráfico (pan/zoom). Por isso a seleção escuta o
+// contêiner do gráfico em fase de captura: só para o evento quando o clique
+// realmente acerta um desenho ou uma alça.
+function onChartDownCapture(e){
+  if(activeTool!=='cursor' || e.button!==0) return;
+  const pt=eventToPoint(e);
+  if(!pt) return;
+  const alca=alcaEm(pt.x,pt.y,10);
+  if(alca){ e.preventDefault(); e.stopPropagation(); iniciarArrasteSel(alca,pt); redrawDrawings(); return; }
+  const alvo=desenhoEm(pt.x,pt.y,10);
+  if(alvo){
+    e.preventDefault(); e.stopPropagation();
+    selectedDraw=alvo; hoverDraw=alvo;
+    iniciarArrasteSel('move',pt);
+    redrawDrawings();
+  }else if(selectedDraw){
+    limparSelecao();
+  }
+}
+function onChartHover(e){
+  if(activeTool!=='cursor' || dragSel) return;
+  const pt=eventToPoint(e);
+  if(!pt) return;
+  const alvo=desenhoEm(pt.x,pt.y,10) || null;
+  const alca=alcaEm(pt.x,pt.y,10);
+  const alvoAntes=hoverDraw;
+  hoverDraw=alvo;
+  const alvoEl=document.getElementById('chart');
+  if(alvoEl) alvoEl.style.cursor = alca ? 'grab' : (alvo ? 'grab' : '');
+  if(alvoAntes!==alvo) redrawDrawings();
+}
+function onSelMove(e){
+  if(!dragSel) return;
+  const pt=eventToPoint(e);
+  if(!pt) return;
+  if(dragSelMode==='move') moverSelecionado(pt); else puxarAlca(pt);
+  redrawDrawings();
+}
+function onSelUp(){
+  if(!dragSel) return;
+  dragSel=null; dragSelMode=null; dragSelStart=null; dragSelOrig=null;
+  document.body.style.cursor='';
+  redrawDrawings();
+}
+
+// ── ALÇAS DESENHADAS NO CANVAS ───────────────
+// Círculo escuro + miolo claro + anel na cor do desenho: lê por cima de vela
+// branca e de fundo escuro.
+function pintarAlcas(d){
+  if(!dCtx||!d) return;
+  const arr=alcasDe(d);
+  if(!arr.length) return;
+  dCtx.save();
+  arr.forEach(a=>{
+    dCtx.beginPath(); dCtx.arc(a.x,a.y,5.6,0,Math.PI*2);
+    dCtx.fillStyle='rgba(4,7,12,.85)'; dCtx.fill();
+    dCtx.beginPath(); dCtx.arc(a.x,a.y,3.6,0,Math.PI*2);
+    dCtx.fillStyle='#ffffff'; dCtx.fill();
+    dCtx.beginPath(); dCtx.arc(a.x,a.y,5.6,0,Math.PI*2);
+    dCtx.strokeStyle=d.color; dCtx.lineWidth=1.6; dCtx.stroke();
+  });
+  dCtx.restore();
+}
+
+// Caixa com cantos redondos (sem roundRect, que não existe em navegador antigo)
+function caixaArredondada(x,y,w,h,raio){
+  const r0=Math.max(0,Math.min(raio,w/2,h/2));
+  dCtx.beginPath();
+  dCtx.moveTo(x+r0,y); dCtx.lineTo(x+w-r0,y);
+  dCtx.quadraticCurveTo(x+w,y,x+w,y+r0);
+  dCtx.lineTo(x+w,y+h-r0); dCtx.quadraticCurveTo(x+w,y+h,x+w-r0,y+h);
+  dCtx.lineTo(x+r0,y+h); dCtx.quadraticCurveTo(x,y+h,x,y+h-r0);
+  dCtx.lineTo(x,y+r0); dCtx.quadraticCurveTo(x,y,x+r0,y);
+  dCtx.closePath();
+}
+// Etiqueta de preço em pílula: fundo escuro + aro na cor da linha.
+function etiquetaPreco(preco,x,y,cor){
+  if(preco==null||!isFinite(preco)) return;
+  const txt=preco.toFixed(2);
+  dCtx.save();
+  dCtx.font='700 10px JetBrains Mono, monospace';
+  dCtx.textAlign='right'; dCtx.textBaseline='middle';
+  const w=dCtx.measureText(txt).width+13, h=16;
+  caixaArredondada(x-w, y-h/2, w, h, 5);
+  dCtx.globalAlpha=.92; dCtx.fillStyle='rgba(8,11,16,.92)'; dCtx.fill();
+  dCtx.globalAlpha=1; dCtx.lineWidth=1; dCtx.strokeStyle=cor; dCtx.stroke();
+  dCtx.fillStyle=cor; dCtx.fillText(txt, x-6, y+0.5);
+  dCtx.restore();
+}
+
 function onCanvasMove(e){
+  // borracha realça o desenho que seria apagado antes do clique
+  if(!isDragging && activeTool==='eraser'){
+    const pt=eventToPoint(e);
+    if(pt){
+      const alvo=desenhoEm(pt.x,pt.y,9);
+      if(alvo!==hoverDraw){ hoverDraw=alvo; redrawDrawings(); }
+    }
+    return;
+  }
   if(!isDragging||!dragDraw) return;
   const pt = eventToPoint(e);
   if(!pt) return;
@@ -21971,7 +22223,7 @@ function onCanvasDown(e){
   const pt = eventToPoint(e);
   if(!pt) return;
 
-  if(activeTool==='eraser'){ eraseAt(pt.x,pt.y); return; }
+  if(activeTool==='eraser'){ eraseAt(pt.x,pt.y); hoverDraw=null; return; }
 
   if(activeTool==='horizontal'){
     drawings().push({type:'horizontal',p0:{time:pt.time,price:pt.price},color:drawColor});
@@ -22030,7 +22282,10 @@ function onCanvasUp(e){
 function eraseAt(x,y){
   const arr = drawings();
   for(let i=arr.length-1;i>=0;i--){
-    if(hitTest(arr[i],x,y,8)){ arr.splice(i,1); redrawDrawings(); return; }
+    if(hitTest(arr[i],x,y,9)){
+      if(arr[i]===selectedDraw){ selectedDraw=null; }
+      arr.splice(i,1); redrawDrawings(); return;
+    }
   }
 }
 
@@ -22050,7 +22305,16 @@ function hitTest(d,x,y,tol){
   }
   const x0=t2x(d.p0.time), y0=p2y(d.p0.price);
   if(x0==null||y0==null) return false;
-  if(d.type==='text')       return Math.hypot(x-x0,y-y0)<20;
+  if(d.type==='text'){
+    if(Math.hypot(x-x0,y-y0)<20) return true;
+    // a pílula do texto também é alvo: clicar no rótulo precisa selecionar
+    try{
+      dCtx.save(); dCtx.font='600 11px IBM Plex Sans, sans-serif';
+      const w=dCtx.measureText(String(d.text||'')).width+16;
+      dCtx.restore();
+      return x>=x0+7 && x<=x0+7+w && y>=y0-11 && y<=y0+12;
+    }catch(e){ return false; }
+  }
   if(d.type==='horizontal') return Math.abs(y-y0)<tol;
   if(d.type==='vertical')   return Math.abs(x-x0)<tol;
 
@@ -22149,6 +22413,8 @@ function redrawDrawings(){
   if(isDragging&&dragDraw){
     try{paint(dragDraw,true);}catch(e){}
   }
+  // alças por último: são o alvo do arraste, precisam ficar por cima
+  try{ if(selectedDraw && desenhosVisiveis) pintarAlcas(selectedDraw); }catch(e){}
   // Legenda lateral reflete o ultimo fib desenhado — um pra cada tipo
   const lastFib = [...arr].reverse().find(d=>d.type==='fibbo');
   renderFibLegend(lastFib);
@@ -22163,15 +22429,36 @@ function redrawDrawings(){
   } catch (e) {}
 }
 window.redrawDrawings = redrawDrawings;
+// Leitura dos desenhos para inspeção/teste (o dado autoritativo segue no app).
+window.AtlasDesenhos = {
+  lista: () => drawings().map(d=>({type:d.type, p0:d.p0, p1:d.p1, cor:d.color, texto:d.text})),
+  selecionado: () => selectedDraw,
+  limpar: () => { drawStore[storeKey()] = []; selectedDraw=null; hoverDraw=null; redrawDrawings(); },
+};
 
 function paint(d,ghost){
   const r = chartRect();
+  const destaque = !ghost && d === selectedDraw;
+  const aceso = !ghost && (d === selectedDraw || d === hoverDraw);
   dCtx.save();
-  dCtx.lineWidth = 1.6;
+  dCtx.lineWidth = destaque ? 2.3 : (aceso ? 2.1 : 1.8);
+  dCtx.lineJoin = 'round'; dCtx.lineCap = 'round';
   dCtx.font = '600 10px IBM Plex Sans, sans-serif';
   dCtx.strokeStyle = d.color; dCtx.fillStyle = d.color;
   dCtx.globalAlpha = ghost ? .7 : 1;
   if(ghost) dCtx.setLineDash([5,4]);
+  // Sombra de contraste: um traço escuro largo por baixo do colorido. Sem ela
+  // a amarela some sobre vela de alta e a verde some sobre vela de baixa.
+  const halo = () => {
+    if(ghost) return;
+    dCtx.save();
+    dCtx.globalAlpha = .5;
+    dCtx.strokeStyle = 'rgba(4,7,12,.85)';
+    dCtx.lineWidth = (destaque ? 2.3 : (aceso ? 2.1 : 1.8)) + 2.8;
+    dCtx.setLineDash([]);
+    dCtx.stroke();
+    dCtx.restore();
+  };
 
   if(d.type==='pencil'){
     if(!d.points||d.points.length<2){dCtx.restore();return;}
@@ -22183,6 +22470,8 @@ function paint(d,ghost){
       if(x==null||y==null)return;
       if(!started){dCtx.moveTo(x,y);started=true;}else dCtx.lineTo(x,y);
     });
+    halo();
+    dCtx.strokeStyle = d.color;
     dCtx.stroke();
     dCtx.restore();
     return;
@@ -22192,18 +22481,33 @@ function paint(d,ghost){
   if(x0==null||y0==null){ dCtx.restore(); return; }
 
   if(d.type==='text'){
-    dCtx.fillText(d.text, x0+5, y0-5);
-    dCtx.beginPath(); dCtx.arc(x0,y0,2.5,0,Math.PI*2); dCtx.fill();
+    // etiqueta em pílula: o texto solto era ilegível sobre vela clara
+    dCtx.save();
+    dCtx.font = '600 11px IBM Plex Sans, sans-serif';
+    dCtx.textAlign = 'left'; dCtx.textBaseline = 'middle';
+    const txt = String(d.text||'');
+    const tw = dCtx.measureText(txt).width;
+    const bx = x0+7, by = y0-11, bw = tw+16, bh = 23;
+    caixaArredondada(bx,by,bw,bh,7);
+    dCtx.globalAlpha = .94; dCtx.fillStyle = 'rgba(8,11,16,.92)'; dCtx.fill();
+    dCtx.globalAlpha = 1; dCtx.lineWidth = 1.2; dCtx.strokeStyle = d.color; dCtx.stroke();
+    dCtx.fillStyle = d.color; dCtx.fillText(txt, bx+8, by+bh/2+.5);
+    dCtx.beginPath(); dCtx.arc(x0,y0,3,0,Math.PI*2); dCtx.fill();
+    dCtx.restore();
     dCtx.restore(); return;
   }
   if(d.type==='horizontal'){
     const pw = plotWidth();
-    dCtx.beginPath(); dCtx.moveTo(0,y0); dCtx.lineTo(pw,y0); dCtx.stroke();
-    label(d.p0.price.toFixed(2), pw-6, y0-4, d.color, 'right');
+    dCtx.beginPath(); dCtx.moveTo(0,y0); dCtx.lineTo(pw,y0);
+    halo();
+    dCtx.strokeStyle = d.color; dCtx.stroke();
+    etiquetaPreco(d.p0.price, pw-6, y0, d.color);
     dCtx.restore(); return;
   }
   if(d.type==='vertical'){
-    dCtx.beginPath(); dCtx.moveTo(x0,0); dCtx.lineTo(x0,r.height); dCtx.stroke();
+    dCtx.beginPath(); dCtx.moveTo(x0,0); dCtx.lineTo(x0,r.height);
+    halo();
+    dCtx.strokeStyle = d.color; dCtx.stroke();
     dCtx.restore(); return;
   }
 
@@ -22213,16 +22517,35 @@ function paint(d,ghost){
   if(d.type==='ray'){
     // Estica alem do 2o ponto ate a borda do grafico — raio de extensao "infinita".
     const ext=extendRay(x0,y0,x1,y1,r.width,r.height);
-    dCtx.beginPath(); dCtx.moveTo(x0,y0); dCtx.lineTo(ext.x,ext.y); dCtx.stroke();
+    dCtx.beginPath(); dCtx.moveTo(x0,y0); dCtx.lineTo(ext.x,ext.y);
+    halo();
+    dCtx.strokeStyle = d.color; dCtx.stroke();
     dCtx.setLineDash([]);
     // So marca os 2 pontos que definem o angulo, nao a ponta esticada
-    [[x0,y0],[x1,y1]].forEach(([px,py])=>{dCtx.beginPath();dCtx.arc(px,py,3,0,Math.PI*2);dCtx.fill();});
+    [[x0,y0],[x1,y1]].forEach(([px,py])=>{
+      dCtx.beginPath(); dCtx.arc(px,py,3.4,0,Math.PI*2);
+      dCtx.fillStyle='rgba(4,7,12,.85)'; dCtx.fill();
+      dCtx.beginPath(); dCtx.arc(px,py,2,0,Math.PI*2);
+      dCtx.fillStyle=d.color; dCtx.fill();
+    });
   }
   else if(d.type==='rect'){
     const rx=Math.min(x0,x1), ry=Math.min(y0,y1);
     const rw=Math.abs(x1-x0), rh=Math.abs(y1-y0);
-    dCtx.globalAlpha = ghost?.1:.14; dCtx.fillRect(rx,ry,rw,rh);
-    dCtx.globalAlpha = ghost?.7:1;   dCtx.strokeRect(rx,ry,rw,rh);
+    const raioCanto=Math.max(0,Math.min(6,rw/2,rh/2));
+    caixaArredondada(rx,ry,rw,rh,raioCanto);
+    dCtx.globalAlpha = ghost?.08:(aceso?.18:.12);
+    dCtx.fillStyle = d.color; dCtx.fill();
+    dCtx.globalAlpha = ghost?.7:1;
+    dCtx.strokeStyle = d.color;
+    halo();
+    dCtx.stroke();
+    if(destaque){
+      dCtx.save(); dCtx.globalAlpha=.6; dCtx.setLineDash([4,4]);
+      caixaArredondada(rx+.5,ry+.5,Math.max(1,rw-1),Math.max(1,rh-1),raioCanto);
+      dCtx.lineWidth=1; dCtx.strokeStyle='#ffffff'; dCtx.stroke();
+      dCtx.restore();
+    }
   }
   else if(d.type==='fibbo'||d.type==='fibretr'){
     // Nivel 0 no 2o ponto e nivel 1 na ancora: mesma convencao do setup original
@@ -22237,6 +22560,17 @@ function paint(d,ghost){
       .filter(r0=>r0.y!=null && r0.y>-40 && r0.y<r.height+40)
       .sort((a,b)=>a.y-b.y);
     const pw = plotWidth();
+    // um único traço escuro por baixo de todos os níveis (em vez de um por
+    // nível): dá contraste sem custar 29 strokes extras
+    if(!ghost && rows.length){
+      dCtx.save();
+      dCtx.globalAlpha=.45; dCtx.strokeStyle='rgba(4,7,12,.9)';
+      dCtx.lineWidth=3.4; dCtx.setLineDash([]);
+      dCtx.beginPath();
+      rows.forEach(row=>{ dCtx.moveTo(0,row.y); dCtx.lineTo(pw,row.y); });
+      dCtx.stroke();
+      dCtx.restore();
+    }
     let lastY = -99;
     rows.forEach(row=>{
       const col = colors[row.lv] || '#FFFFFF';
@@ -22252,6 +22586,17 @@ function paint(d,ghost){
         lastY = row.y;
       }
     });
+    // guias verticais: mostram de que vela até que vela o fib está ancorado
+    if(destaque){
+      dCtx.save();
+      dCtx.globalAlpha=.4; dCtx.strokeStyle=d.color; dCtx.lineWidth=1;
+      dCtx.setLineDash([4,4]);
+      dCtx.beginPath();
+      dCtx.moveTo(x0,0); dCtx.lineTo(x0,r.height);
+      dCtx.moveTo(x1,0); dCtx.lineTo(x1,r.height);
+      dCtx.stroke();
+      dCtx.restore();
+    }
   }
   dCtx.restore();
 }
@@ -25015,6 +25360,61 @@ const INDICATORS_REGISTRY = [
 ];
 window.INDICATORS_REGISTRY = INDICATORS_REGISTRY;
 
+// ── AUDITORIA DO ROBÔ DE PAPEL (aba 🤖 Ciclos) ────────────────────────────
+// As camadas de indicadores que decidem a entrada do robô entram na lista fx
+// como itens de auditoria: ligar/desligar aqui mexe no MESMO config que o motor
+// consulta (não é uma cópia), e o estado lido vem do motor. Elas não desenham
+// série no gráfico, por isso a categoria 'audit' não mostra o olho.
+// A função fica exposta porque o robô carrega depois deste arquivo; ele chama
+// window.registrarCamadasRobo() ao terminar de montar.
+window.registrarCamadasRobo = function registrarCamadasRobo() {
+  const cfgRobo = () => (typeof window !== 'undefined' && window.RoboCiclos && window.RoboCiclos.config) || null;
+  const reavaliar = () => {
+    try {
+      if (window.RoboCiclos && typeof window.RoboCiclos.preparar === 'function') window.RoboCiclos.preparar();
+    } catch (e) {}
+  };
+  const empurrar = (id, nome, desc, ler, alternar) => {
+    if (INDICATORS_REGISTRY.some(x => x.id === id)) return;
+    INDICATORS_REGISTRY.push({
+      id: id, name: nome, category: 'audit', desc: desc,
+      isLigado: () => { const c = cfgRobo(); return !!(c && ler(c)); },
+      toggle: () => {
+        const c = cfgRobo(); if (!c) return;
+        alternar(c); reavaliar(); onIndicatorStateChanged();
+        // a lista mostra o estado lido do motor: repinta para o selo acompanhar
+        try { if (typeof renderizarListaIndicadoresModal === 'function') renderizarListaIndicadoresModal(); } catch (e) {}
+      },
+      isVisible: () => true,
+      toggleVisible: () => {},
+    });
+  };
+
+  // camadas que votam (ou servem de portão) na entrada
+  let camadas = [];
+  try { camadas = (window.RoboCiclos && typeof window.RoboCiclos.camadas === 'function') ? window.RoboCiclos.camadas() : []; } catch (e) { camadas = []; }
+  camadas.forEach(c => {
+    empurrar('robo-' + c.id, '🤖 ' + c.nome,
+      c.desc + (c.vota ? ' · vota no consenso da entrada do robô.' : ' · portão obrigatório: sem ele a ordem não abre.'),
+      cfg => !!cfg[c.chave],
+      cfg => { cfg[c.chave] = !cfg[c.chave]; });
+  });
+
+  // as duas camadas de permissão não são indicador: são a régua do lado e o
+  // quanto de consenso a entrada exige
+  empurrar('robo-regime200', '🤖 Régua EMA 200 (unidirecional)',
+    'Só aceita o lado em que 1m, 5m e o tempo do painel fecham do mesmo lado da EMA 200. Ligado = unidirecional; desligado = livre nos dois lados.',
+    cfg => cfg.direcao === 'unidirecional',
+    cfg => { cfg.direcao = cfg.direcao === 'unidirecional' ? 'livre' : 'unidirecional'; });
+  empurrar('robo-consenso30', '🤖 Consenso dos 30+ indicadores',
+    'Liga a camada de qualidade da entrada (maioria das camadas acima confirma). Desligado, o robô opera só no gatilho.',
+    cfg => cfg.consenso !== 'livre',
+    cfg => { cfg.consenso = cfg.consenso === 'livre' ? 'maioria' : 'livre'; });
+
+  // o robô já recalcula sozinho; aqui só garantimos que a série foi preparada
+  if (camadas.length) reavaliar();
+};
+
 function toggleStochWrapPanel() {
   const el = document.getElementById('stoch-wrap-el');
   const resizer = document.getElementById('resize-chart-stoch');
@@ -25156,6 +25556,7 @@ function atualizarContadoresModalIndicadores() {
   let overlay = 0;
   let subpane = 0;
   let mtf = 0;
+  let audit = 0;
 
   INDICATORS_REGISTRY.forEach(ind => {
     const on = ind.isLigado();
@@ -25163,6 +25564,7 @@ function atualizarContadoresModalIndicadores() {
     if (ind.category === 'overlay') overlay++;
     else if (ind.category === 'subpane') subpane++;
     else if (ind.category === 'mtf') mtf++;
+    else if (ind.category === 'audit') audit++;
   });
 
   const bCount = document.getElementById('fx-badge-count');
@@ -25182,6 +25584,9 @@ function atualizarContadoresModalIndicadores() {
 
   const cMtf = document.getElementById('cnt-mtf');
   if (cMtf) cMtf.textContent = mtf;
+
+  const cAud = document.getElementById('cnt-audit');
+  if (cAud) cAud.textContent = audit;
 
   const foot = document.getElementById('ind-footer-info');
   if (foot) foot.textContent = `${ativos} indicador${ativos === 1 ? '' : 'es'} ligado${ativos === 1 ? '' : 's'} no gráfico`;
@@ -25416,6 +25821,7 @@ function renderizarListaIndicadoresModal() {
     if (categoriaAtualModal === 'overlay' && ind.category !== 'overlay') return false;
     if (categoriaAtualModal === 'subpane' && ind.category !== 'subpane') return false;
     if (categoriaAtualModal === 'mtf' && ind.category !== 'mtf') return false;
+    if (categoriaAtualModal === 'audit' && ind.category !== 'audit') return false;
 
     if (filtroBuscaModal) {
       const matchName = ind.name.toLowerCase().includes(filtroBuscaModal);
@@ -25434,13 +25840,27 @@ function renderizarListaIndicadoresModal() {
   listEl.innerHTML = filtrados.map(ind => {
     const on = ind.isLigado();
     const vis = ind.isVisible();
-    const catLabel = ind.category === 'overlay' ? 'No Preço' : ind.category === 'subpane' ? 'Oscilador' : 'MTF / Macro';
+    const catLabel = ind.category === 'overlay' ? 'No Preço'
+      : ind.category === 'subpane' ? 'Oscilador'
+      : ind.category === 'audit' ? 'Auditoria do robô'
+      : 'MTF / Macro';
     const catCls = 'cat-' + ind.category;
+    const catIco = ind.category === 'overlay'
+      ? '<path d="M3 17l5-6 4 4 4-7 5 6"/><path d="M3 21h18"/>'
+      : ind.category === 'subpane'
+        ? '<path d="M3 12h4l2-7 4 14 2-7h6"/>'
+        : ind.category === 'audit'
+          ? '<path d="M12 3l7 3v6c0 4.2-3 7.5-7 9-4-1.5-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>'
+          : '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>';
+    const olho = vis
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.4 0-10-7-10-7a18 18 0 0 1 3.2-4.2"/><path d="M9.9 5.2A10.2 10.2 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-2.2 3.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
     const statusText = !on ? 'DESATIVADO' : (vis ? 'ATIVO' : 'OCULTO');
     const statusCls = !on ? 'badge-off' : (vis ? 'badge-active' : 'badge-hidden');
 
     return `
       <div class="ind-card-row ${on ? 'is-active' : ''}">
+        <span class="ind-card-ico ${catCls}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${catIco}</svg></span>
         <div class="ind-card-main">
           <div class="ind-card-title-row">
             <span class="ind-card-title">${ind.name}</span>
@@ -25450,9 +25870,9 @@ function renderizarListaIndicadoresModal() {
           <div class="ind-card-desc">${ind.desc}</div>
         </div>
         <div class="ind-card-actions">
-          ${on ? `
+          ${on && ind.category !== 'audit' ? `
             <button class="ind-eye-btn ${!vis ? 'eye-hidden' : ''}" onclick="window.toggleSeriesVisibility('${ind.id}')" title="${vis ? 'Ocultar visualmente' : 'Mostrar no gráfico'}">
-              ${vis ? '👁️' : '👁️‍🗨️'}
+              ${olho}
             </button>
           ` : ''}
           <button class="ind-toggle-btn ${on ? 'btn-active' : ''}" onclick="window.toggleIndicatorById('${ind.id}')">

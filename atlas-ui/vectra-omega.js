@@ -192,7 +192,7 @@
   function botaoMenu() {
     const nav = document.querySelector('.side-nav-top') || document.querySelector('.side-nav');
     if (!nav || document.getElementById('nav-omega')) return;
-    const item = el('div', null, '<span class="nav-icon">Ω</span><span class="nav-lbl">Omega</span>');
+    const item = el('div', null, '<span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18.5h1.8v-1.1c0-.6-.3-1.1-.8-1.4a6.5 6.5 0 1 0-10 0c-.5.3-.8.8-.8 1.4v1.1H8"/></svg></span><span class="nav-lbl">Omega</span>');
     item.className = 'nav-item'; item.id = 'nav-omega'; item.title = 'Ω-Score: termômetro de calor do mercado';
     item.onclick = abrir;
     try{nav.insertBefore(item, nav.children[2] || null)}catch(e){nav.appendChild(item)}

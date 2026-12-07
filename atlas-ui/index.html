@@ -49,7 +49,7 @@
   <link rel="stylesheet" media="print" onload="this.media='all';this.onload=null"
         href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap"></noscript>
-  <link rel="stylesheet" href="./style.css?v=2026111701_crisp_filtered_entries">
+  <link rel="stylesheet" href="./style.css?v=20261206_icones">
 <link rel="stylesheet" href="./ui-fix.css?v=2026111701">
 
 
@@ -398,13 +398,13 @@
   <!-- NAV LATERAL DE ICONES -->
   <div class="side-nav">
     <div class="side-nav-top">
-      <div class="nav-item active" title="Inicio"><span class="nav-icon">🏠</span><span class="nav-lbl">Inicio</span></div>
-      <div class="nav-item" id="nav-analise" title="Analise" onclick="switchRTab('analise')"><span class="nav-icon">📊</span><span class="nav-lbl">Analise</span></div>
-      <div class="nav-item" id="nav-alerts" title="Central de Alertas: medias, Fibonacci e preco" onclick="(window.atlasAbrirAlertas||toggleAlerts)()"><span class="nav-icon">🔔</span><span class="nav-lbl">Alertas</span></div>
-      <div class="nav-item" title="Ajuda" onclick="alert('VECTRA: chart em tempo real + motor de sinais (ATLAS/GOLD/Fibonacci) + ferramentas de desenho. Aba OPERAR prepara a ordem para a Deriv.')"><span class="nav-icon">❓</span><span class="nav-lbl">Ajuda</span></div>
-      <div class="nav-item" title="Idioma"><span class="nav-icon">🌐</span><span class="nav-lbl">PT-BR</span></div>
+      <div class="nav-item active" title="Inicio"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.6 12 3.5l9 7.1V20a1 1 0 0 1-1 1h-5v-6.5H9V21H4a1 1 0 0 1-1-1z"/></svg></span><span class="nav-lbl">Inicio</span></div>
+      <div class="nav-item" id="nav-analise" title="Analise" onclick="switchRTab('analise')"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20v-8M9.3 20V6M14.6 20v-5M20 20V9"/><path d="M3 21h18"/></svg></span><span class="nav-lbl">Analise</span></div>
+      <div class="nav-item" id="nav-alerts" title="Central de Alertas: medias, Fibonacci e preco" onclick="(window.atlasAbrirAlertas||toggleAlerts)()"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 5.5-2 6.6-2 6.6h16S18 14.5 18 9z"/><path d="M10.3 19a2 2 0 0 0 3.4 0"/></svg></span><span class="nav-lbl">Alertas</span></div>
+      <div class="nav-item" title="Ajuda" onclick="alert('VECTRA: chart em tempo real + motor de sinais (ATLAS/GOLD/Fibonacci) + ferramentas de desenho. Aba OPERAR prepara a ordem para a Deriv.')"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.4"/><path d="M12 17h.01"/></svg></span><span class="nav-lbl">Ajuda</span></div>
+      <div class="nav-item" title="Idioma"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.7 2.5 4 5.6 4 9s-1.3 6.5-4 9c-2.7-2.5-4-5.6-4-9s1.3-6.5 4-9z"/></svg></span><span class="nav-lbl">PT-BR</span></div>
     </div>
-    <div class="nav-item" id="nav-config" title="Configuracoes" onclick="openDerivModal()"><span class="nav-icon">⚙️</span><span class="nav-lbl">Config</span></div>
+    <div class="nav-item" id="nav-config" title="Configuracoes" onclick="openDerivModal()"><span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg></span><span class="nav-lbl">Config</span></div>
   </div>
 
   <!-- MODAL: CONFIGURACOES DERIV -->
@@ -954,31 +954,31 @@
                cobre justamente o canto onde o preco costuma estar. O punho
                recolhe pra uma faixa fina e o estado fica salvo. -->
           <div id="drawing-toolbar">
-            <button class="tool-btn" id="tool-collapse" onclick="toggleBarraDesenho()">&#9668;<span class="tool-tip">Recolher a barra</span></button>
+            <button class="tool-btn" id="tool-collapse" onclick="toggleBarraDesenho()"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span class="tool-tip">Recolher a barra</span></button>
             <div class="tool-sep"></div>
-            <button class="tool-btn active" data-tool="cursor">↖<span class="tool-tip">Cursor (Esc)</span></button>
+            <button class="tool-btn active" data-tool="cursor"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 18.8 11l-5.4 1.4-1.5 5.2z"/></svg><span class="tool-tip">Cursor (Esc)</span></button>
             <div class="tool-sep"></div>
-            <button class="tool-btn" data-tool="ray">╱<span class="tool-tip">Raio (extensao infinita)</span></button>
-            <button class="tool-btn" data-tool="horizontal">━<span class="tool-tip">Linha horizontal</span></button>
-            <button class="tool-btn" data-tool="vertical">│<span class="tool-tip">Linha vertical</span></button>
-            <button class="tool-btn" data-tool="rect">▭<span class="tool-tip">Retangulo / zona</span></button>
-            <button class="tool-btn" data-tool="fibbo">☰<span class="tool-tip">Fibonacci 24 niveis + zona de quebra</span></button>
-            <button class="tool-btn" data-tool="fibretr">◇<span class="tool-tip">Fib Retração (acumulação, c/ negativos)</span></button>
-            <button class="tool-btn" data-tool="text">T<span class="tool-tip">Texto</span></button>
-            <button class="tool-btn" data-tool="pencil">✏️<span class="tool-tip">Lapis (mantem so os ultimos 3 tracos)</span></button>
+            <button class="tool-btn" data-tool="ray"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 18.5 5.5"/><path d="M18.5 5.5h-5.6M18.5 5.5v5.6"/></svg><span class="tool-tip">Raio (extensao infinita)</span></button>
+            <button class="tool-btn" data-tool="horizontal"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/></svg><span class="tool-tip">Linha horizontal</span></button>
+            <button class="tool-btn" data-tool="vertical"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/></svg><span class="tool-tip">Linha vertical</span></button>
+            <button class="tool-btn" data-tool="rect"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2.5"/></svg><span class="tool-tip">Retangulo / zona</span></button>
+            <button class="tool-btn" data-tool="fibbo"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 9.7h16M4 14.3h16M4 19h16"/></svg><span class="tool-tip">Fibonacci 24 niveis + zona de quebra</span></button>
+            <button class="tool-btn" data-tool="fibretr"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/></svg><span class="tool-tip">Fib Retração (acumulação, c/ negativos)</span></button>
+            <button class="tool-btn" data-tool="text"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7V4.5h14V7"/><path d="M12 4.5V20"/><path d="M9 20h6"/></svg><span class="tool-tip">Texto</span></button>
+            <button class="tool-btn" data-tool="pencil"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5 5.6 15 16 4.5l3.5 3.5L9 18.5z"/><path d="m14.5 6 3.5 3.5"/></svg><span class="tool-tip">Lapis (mantem so os ultimos 3 tracos)</span></button>
             <div class="tool-sep"></div>
-            <button class="tool-btn" data-tool="eraser">⌫<span class="tool-tip">Apagar (clique no desenho)</span></button>
-            <button class="tool-btn" id="tool-undo">↺<span class="tool-tip">Desfazer (Ctrl+Z)</span></button>
-            <button class="tool-btn danger" id="tool-clear">🗑<span class="tool-tip">Limpar tudo</span></button>
+            <button class="tool-btn" data-tool="eraser"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.8 14.8 5 20 10.2 11.2 19H6z"/><path d="m9.5 10.2 4.8 4.8"/><path d="M11 19h9"/></svg><span class="tool-tip">Apagar (clique no desenho)</span></button>
+            <button class="tool-btn" id="tool-undo"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v5h5"/><path d="M4.9 10A8 8 0 1 1 7 18.6"/></svg><span class="tool-tip">Desfazer (Ctrl+Z)</span></button>
+            <button class="tool-btn danger" id="tool-clear"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10.5 11v5.5M13.5 11v5.5"/></svg><span class="tool-tip">Limpar tudo</span></button>
             <div class="tool-sep"></div>
-            <button class="tool-btn" id="tool-magnet">🧲<span class="tool-tip">Ima OHLC: OFF</span></button>
+            <button class="tool-btn" id="tool-magnet"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v8a7 7 0 0 0 14 0V4"/><path d="M5 9.2h4M15 9.2h4"/></svg><span class="tool-tip">Ima OHLC: OFF</span></button>
             <div class="tool-sep"></div>
             <!-- Botão rápido para abrir Janela de Indicadores fx -->
-            <button class="tool-btn" id="btn-open-indicators-tool" onclick="toggleModalIndicadores()" title="Gerenciador de Indicadores (fx)" style="color:var(--accent); font-weight:900; font-family:var(--mono); font-size:13px;">fx<span class="tool-tip">Indicadores & Estruturas (fx)</span></button>
-            <button class="tool-btn on" id="tool-volume" onclick="toggleVolumeVisibility()" title="Ocultar/Mostrar Volume no Preço">&#128202;<span class="tool-tip">Volume no Preço</span></button>
-            <button class="tool-btn" id="btn-rsipreco" onclick="toggleRsiPreco()">&#8478;<span class="tool-tip">RSI ao contrario: cada nivel vira uma linha de preco</span></button>
-            <button class="tool-btn" id="tool-hide-draw" onclick="toggleDesenhosVisiveis()">&#128065;<span class="tool-tip">Esconder os desenhos (sem apagar)</span></button>
-            <button class="tool-btn" id="tool-hide-layers" onclick="toggleOcultarCamadasVisiveis()">&#128064;<span class="tool-tip">Ocultar todos itens de camadas visíveis</span></button>
+            <button class="tool-btn" id="btn-open-indicators-tool" onclick="toggleModalIndicadores()" title="Gerenciador de Indicadores (fx)"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5H7l6 7-6 7h11"/></svg><span class="tool-tip">Indicadores & Estruturas (fx)</span></button>
+            <button class="tool-btn on" id="tool-volume" onclick="toggleVolumeVisibility()" title="Ocultar/Mostrar Volume no Preço"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20v-8M9.3 20V7M14.6 20v-5M20 20V9"/><path d="M3 21h18"/></svg><span class="tool-tip">Volume no Preço</span></button>
+            <button class="tool-btn" id="btn-rsipreco" onclick="toggleRsiPreco()"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.4-7 4.6 14 2.4-7H21"/></svg><span class="tool-tip">RSI ao contrario: cada nivel vira uma linha de preco</span></button>
+            <button class="tool-btn" id="tool-hide-draw" onclick="toggleDesenhosVisiveis()"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6.5 5.5 12 5.5 21.5 12 21.5 12 17.5 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path class="eye-slash" d="M4 20 20 4"/></svg><span class="tool-tip">Esconder os desenhos (sem apagar)</span></button>
+            <button class="tool-btn" id="tool-hide-layers" onclick="toggleOcultarCamadasVisiveis()"><svg class="tool-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8.5 4.5L12 12 3.5 7.5z"/><path d="m3.5 12 8.5 4.5L20.5 12"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg><span class="tool-tip">Ocultar todos itens de camadas visíveis</span></button>
 
             <!-- Elementos ocultos para compatibilidade com seletores legacy por ID -->
             <div style="display:none;" aria-hidden="true">
@@ -1304,7 +1304,7 @@
             <div class="rtab active" id="tab-operar" onclick="switchRTab('operar')">OPERAR</div>
             <div class="rtab" id="tab-analise" onclick="switchRTab('analise')">ANALISE</div>
             <div class="rtab" id="tab-ia" onclick="switchRTab('ia')">IA</div>
-            <div class="rtab toggle-col" onclick="toggleRPanelCollapse()" style="flex:0.2; background:var(--brand); color:#fff; cursor:pointer;" title="Recolher/Expandir Painel">▶</div>
+            <div class="rtab toggle-col" onclick="toggleRPanelCollapse()" title="Recolher/Expandir Painel" aria-label="Recolher ou expandir o painel"><svg class="rtab-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="chev-esq" d="M15 5l-7 7 7 7"/><path class="chev-dir" d="M9 5l7 7-7 7"/></svg></div>
           </div>
           <!-- OPERAR -->
           <div class="rpanel-body active" id="body-operar">
@@ -1882,6 +1882,7 @@
         <button class="ind-tab-btn" data-cat="overlay" onclick="filtrarCategoriaModal('overlay', this)">No Preço (<span id="cnt-overlay">14</span>)</button>
         <button class="ind-tab-btn" data-cat="subpane" onclick="filtrarCategoriaModal('subpane', this)">Osciladores (<span id="cnt-subpane">4</span>)</button>
         <button class="ind-tab-btn" data-cat="mtf" onclick="filtrarCategoriaModal('mtf', this)">MTF & Macro (<span id="cnt-mtf">5</span>)</button>
+        <button class="ind-tab-btn" data-cat="audit" onclick="filtrarCategoriaModal('audit', this)">Auditoria do robô (<span id="cnt-audit">0</span>)</button>
       </div>
 
       <div class="modal-ind-body" id="modal-ind-list">
@@ -1905,9 +1906,9 @@
      o que o main.js espera pra iniciar, e os onclick do HTML so disparam no
      clique, bem depois. -->
 <script defer src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
-<script defer src="./main.js?v=2026112609_backtest_visual"></script>
+<script defer src="./main.js?v=20261206_desenho"></script>
 <script defer src="./robo-vivo.js?v=2026120213_trava_zero_a_zero"></script>
-<script defer src="./robo-ciclos.js?v=2026120215_rearme"></script>
+<script defer src="./robo-ciclos.js?v=20261206_icones"></script>
 <script defer src="./impressor-atlas.js?v=2026112611_impressor"></script>
 <!-- Escada de travas (relatorio 20/11/2026): o backtest reproduzivel vem
      antes do painel, que le window.VectraBacktest para conferir os numeros. -->
@@ -1924,7 +1925,7 @@
 <script defer src="./estudos-ui.js?v=2026111701"></script>
 <script defer src="./robo-ui.js?v=2026111701"></script>
 <script type="module" src="./core/rsi-matrix.js?v=2026111701"></script>
-<script src="vectra-tipografia.js?v=2026111701" defer></script>
+<script src="vectra-tipografia.js?v=20261206_icones" defer></script>
 <script src="vectra-sinais.js?v=2026111701" defer></script>
 <script src="rsi-matrix-ui.js?v=2026112604_sem_rotulo_eixo" defer></script>
 <script src="ui-extras.js?v=2026111701" defer></script>
@@ -1946,7 +1947,7 @@
   <link rel="stylesheet" href="./vectra-rework.css?v=2026111701">
 <link rel="stylesheet" href="./vectra-tv.css?v=2026111801">
 <link rel="stylesheet" href="./vectra-elegancia.css?v=2026111802">
-  <script src="./layout-vectra.js?v=2026120208_mesa_atalho2" defer></script>
+  <script src="./layout-vectra.js?v=20261206_icones" defer></script>
   <script src="./atlas-cockpit.js?v=2026111803" defer></script>
   <script src="./vectra-ativos.js?v=2026111701" defer></script>
   <script src="./vectra-fibo.js?v=2026112604_sem_rotulo_eixo" defer></script>
@@ -1954,10 +1955,10 @@
   <script src="./vectra-contexto.js?v=2026111701" defer></script>
   <script src="./vectra-multi.js?v=2026111701" defer></script>
   <script src="./vectra-dominancia.js?v=2026111701" defer></script>
-<script src="vectra-omega.js?v=2026111802"></script>
-<script src="vectra-omega-prob.js?v=2026111802"></script>
+<script src="vectra-omega.js?v=20261206_icones"></script>
+<script src="vectra-omega-prob.js?v=20261206_icones"></script>
 <link rel="stylesheet" href="./vectra-clean.css?v=2026111806">
-<link rel="stylesheet" href="./vectra-padrao.css?v=2026111837_barra2">
+<link rel="stylesheet" href="./vectra-padrao.css?v=20261206_barras3">
 </body>
 
 </html>

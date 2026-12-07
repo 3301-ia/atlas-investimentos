@@ -183,7 +183,7 @@
     if (!nav || document.getElementById('nav-omega-prob')) return;
     const it = document.createElement('div');
     it.className = 'nav-item'; it.id = 'nav-omega-prob'; it.title = 'Ω-Score: modelo de probabilidade do retorno de 12 meses';
-    it.innerHTML = '<span class="nav-icon">Ω%</span><span class="nav-lbl">Prob</span>';
+    it.innerHTML = '<span class="nav-icon"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg></span><span class="nav-lbl">Prob</span>';
     it.onclick = abrir;
     try{nav.insertBefore(it, nav.children[2] || null)}catch(e){nav.appendChild(it)}
   }

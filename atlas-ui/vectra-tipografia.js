@@ -41,6 +41,14 @@
     var mudou = 0;
     [].forEach.call(barra.querySelectorAll('.tool-btn'), function (b) {
       if (b.getAttribute('data-vx-compacto')) return;
+      /* botão que já tem ícone de traço não é reescrito: o SVG sumia e o
+         desenho virava um símbolo de texto de 12px */
+      if (b.querySelector('svg')) {
+        var dica = b.querySelector('.tool-tip');
+        if (dica && !b.getAttribute('title')) b.setAttribute('title', (dica.textContent || '').trim());
+        b.setAttribute('data-vx-compacto', '1');
+        return;
+      }
       if (b.querySelector('input, select, canvas')) return;
       var texto = (b.innerText || '').replace(/\s+/g, ' ').trim();
       if (!texto) return;

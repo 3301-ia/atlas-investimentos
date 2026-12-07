@@ -1,15 +1,27 @@
 // VECTRA · Robô de ciclos: modo de teste (operação em papel)
 //
 // A aba roda o motor de verdade, vela por vela, como se estivesse operando:
-// abre a posição, coloca as travas da escada, mostra o livro de ordens vivo,
-// marca cada giro no gráfico e acumula o resultado do dia.
+// abre UM contrato, mostra a ficha dele (entrada, stop, corte e alvo), marca
+// cada giro no gráfico e acumula o resultado do dia.
 //
-// Regras do motor (relatório técnico de 20/11/2026):
-//   entrada  cruzamento EMA8 x EMA16 com RSI (>55 compra, <45 venda)
-//   stop     1,0 ATR
-//   alvo     2,0 R
-//   escada   travas em 1/3, 2/3, 3/3, 4/3 e 5/3 de R, fator 0,60
-  //   trava    alvo +1,0 R, corte -0,5 R
+// O CONTRATO (igual a abrir uma ordem num contrato derivativo):
+//   entrada  cruzamento EMA8 x EMA16 com RSI (>55 compra, <45 venda), filtrada
+//            pelo voto dos 30+ indicadores do painel (confluência DI/ADX/CVD,
+//            FVG, Sniper, 200 Matrix, Quantum)
+//   stop     1,0 ATR — é o risco do contrato, fixo do começo ao fim
+//   corte    saída antecipada quando a perna do fibo é invalidada (metade do
+//            caminho até o "0" dela), nunca além do stop
+//   alvo     o nível do fibo automático à frente da entrada
+//
+// A escada de travas e a contra-ordem de proteção NÃO foram removidas: o motor
+// mantém as duas (travaModo 'contraria'/'parcial' e hedge 'auto'), e os
+// seletores "escada" e "proteção" religam cada perna. No papel elas vêm
+// desligadas porque o padrão é um contrato por vez.
+//
+// UNIDIRECIONAL (padrão): o robô só opera o lado que a EMA 200 permite. As
+// três leituras — 1m, 5m e o tempo do painel — têm de estar do mesmo lado da
+// 200; lado misturado é stand-by (não abre, não dobra, não inverte). É a regra
+// que tira o "achismo" da mão: o lado não é escolhido, é permitido.
 (function () {
   'use strict';
   if (document.getElementById('robo-ciclos-card')) return;
@@ -19,6 +31,11 @@
     catch (e) { return 'https://vectra-velas.onrender.com'; }
   })();
 
+  // ESCADA E CONTRA-ORDEM: existem e continuam no motor — o padrão do papel é
+  // que elas venham DESLIGADAS (um contrato por vez), mas o seletor "escada" e
+  // o "proteção" religam cada perna quando o estudo pedir. Desligar por padrão
+  // não é remover: os números medidos da escada estão em tools/sim-halving.mjs e
+  // tools/oos-matriz.mjs.
   // corte da trava em 2,0R: cortar cedo a perna travada era o que mais custava.
   // Medido desde o halving nos três tempos (tools/sim-halving.mjs), com a
   // contabilidade de perna corrigida: 15m +2.322,90 (era +1.345,37 em 0,5R),
@@ -33,11 +50,17 @@
   // sentinela de "sem stop" e o zero a zero não dava para ser testado.
   // corte > 0: stop a tantos R do nível, acima (compra) ou abaixo (venda).
   var CFG = { ativo: 'BTCUSDT', tf: '15m', lote: 0.01, fator: 0.6, alvo: 2, stop: 1, corte: null, alvoTrava: 0.75, limiar: 0.5, rearmes: 4,
-              sinal: 'emasmtf', alvos: 'atr', filtro: 'base', hedge: 'auto', veto: '',
-              // 'contraria' = cada trava é uma posição de lado oposto (relatório de
-              // 20/11). 'parcial' = a trava encerra parte da principal no nível, sem
-              // posição contrária e sem stop/alvo próprio (o mecanismo que o dono descreve).
-              travaModo: 'contraria', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3],
+              sinal: 'emasmtf', alvos: 'fibo', filtro: 'base', hedge: 'nada', veto: '',
+              // 'nenhuma' = um contrato só (padrão do papel). 'contraria' = cada
+              // trava é uma posição de lado oposto (relatório de 20/11); 'parcial'
+              // = a trava encerra parte da principal no nível, sem posição
+              // contrária e sem stop/alvo próprio.
+              travaModo: 'nenhuma', niveis: [1 / 3, 2 / 3, 1, 4 / 3, 5 / 3],
+              // CONSENSO DOS 30+ INDICADORES: 'maioria' = metade das camadas
+              // (confluência DI/ADX/CVD, Gann, FVG, Sniper, 200 Matrix, Quantum)
+              // confirma o lado; 'todos' = nenhuma camada pode discordar;
+              // 'livre' = só o gatilho, sem a camada de qualidade.
+              consenso: 'maioria',
               // REARME: quantas pernas da escada podem voltar por ciclo e de que
               // modo. O livro é relido: quando uma perna anula no zero a zero,
               // outra é recolocada. Medido desde o halving com corte 0 (0,60 de
@@ -45,7 +68,7 @@
               // em todos os tempos — 15m +301,47 contra +195,51; 1h +2.202,80
               // contra +1.848,51; 4h +1.569,91 contra +1.472,83. O limite 6 já
               // entrega o ganho (3 = +289,63 e 12 = +302,54 no 15m).
-              rearmarTravas: 6, rearmeModo: 'mesmo',
+              rearmarTravas: 0, rearmeModo: 'mesmo',
               // protegeDepois: leva a trava ao zero a zero só depois de X R de
               // lucro (0 = nunca; o corte fica onde está).
               protegeDepois: 0,
@@ -83,7 +106,21 @@
               gridTpAtrMul: 1.2,
               gridMaxSlAtr: 3.8,
               useRevTp: true,
-              reversao: 'neon+cvd' };
+              // SAÍDA POR REVERSÃO: desligada. Um contrato fecha no alvo, no
+              // corte ou no stop — se a reversão pudesse encerrar antes, o alvo
+              // da ficha quase nunca seria alcançado e a regra viraria três
+              // saídas competindo. Ligue ('neon', 'cvd' ou 'neon+cvd') para
+              // fechar também numa reversão confirmada.
+              reversao: 'off',
+              // UNIDIRECIONAL: 'unidirecional' só aceita ciclo a favor da EMA 200
+              // nas três leituras (1m, 5m e o tempo do painel). 'livre' aceita
+              // os dois lados, como era antes desta camada.
+              direcao: 'unidirecional',
+              // CORTE DE PERDA: fecha a principal em X R contra, antes do stop
+              // cheio (0 desliga). 'auto' = metade do caminho até a invalidação
+              // da perna do fibo (o "0" dela), nunca além do stop: alvo e corte
+              // saem da mesma estrutura, não de um ATR avulso.
+              cortePerda: 'auto' };
 
   var effortCache = { velas: null, res: null };
 
@@ -113,7 +150,7 @@
   }
 
   var S = {
-    velas: [], ind: null, dir: null, motor: null,
+    velas: [], ind: null, dir: null, motor: null, regime: null, fiboMod: null,
     chart: null, serie: null, ema8: null, ema16: null, linhas: [], marcadores: [],
     teste: null, timer: null, ms: 220, indice: 0
   };
@@ -596,15 +633,55 @@
     return true;
   }
 
-  // Scoring: todos os filtros de qualidade votam; entrada se a maioria (>= metade)
-  // confirmar o lado. Evita bloqueio total por um único filtro (que zerava os
-  // sinais ao vivo) mantendo todos os 30+ indicadores participando.
+  // CAMADAS DE INDICADORES — fonte única. Cada linha é uma camada que lê os
+  // 30+ indicadores do painel, com a chave do CFG que a liga e o teste que a
+  // avalia. O consenso da entrada, o voto do painel e a tabela de auditoria
+  // leem ESTA lista: antes a mesma informação estava escrita em dois lugares e
+  // o voto da tela podia divergir do voto que abria a ordem.
+  //   vota:  true  → entra no consenso (passaScore)
+  //          false → é portão obrigatório (clímax), aparece na auditoria mas
+  //                  não conta voto
+  function camadasIndicadores() {
+    return [
+      { id: 'confluencia', nome: 'Confluência · DI/ADX/CVD', chave: 'confluenciaFiltro', f: passaFiltroConfluencia, vota: true,
+        desc: 'DI+/DI- do mesmo lado, ADX ≥ 20, CVD de 60 velas e Confluência 9 votos' },
+      { id: 'gann', nome: 'Gann · ângulo e ciclo', chave: 'gannFiltro', f: passaFiltroGann, vota: true,
+        desc: 'preço dentro do ângulo 1x1 (não perdeu a força da tendência)' },
+      { id: 'fvg', nome: 'FVG · liquidez e ímã', chave: 'fvgFiltro', f: passaFiltroFVG, vota: true,
+        desc: 'Order Block / Fair Value Gap e ímã magnético a menos de 1 ATR contra o lado' },
+      { id: 'sniper', nome: 'Sniper · ZEMA-KAMA', chave: 'sniperFiltro', f: passaFiltroSniper, vota: true,
+        desc: 'ER ≥ 0,28, rompimento do offset ZEMA/KAMA, delta de volume e espaço no RevRSI' },
+      { id: 'matrix200', nome: '200 Matrix · EMA200 × SMA199', chave: 'matrix200Filtro', f: passaFiltro200Matrix, vota: true,
+        desc: 'estrutura macro: EMA 200 acima da SMA 199 libera compra, abaixo libera venda' },
+      { id: 'quantum', nome: 'Quantum · Stoch-RSI + CVD', chave: 'quantumFiltro', f: passaFiltroQuantum, vota: true,
+        desc: 'Stoch-RSI, CVD normalizado e o triângulo temporal na mesma vela' },
+      { id: 'climax', nome: 'Clímax · Effort Oscillator', chave: 'climaxFiltro', f: passaFiltroClimax, vota: false,
+        desc: 'portão: exige clímax |osc| ≥ 3 no sentido da entrada' }
+    ];
+  }
+
+  // VOTO DAS CAMADAS: devolve quem confirmou e quem barrou o lado. A entrada
+  // (passaScore) e a auditoria da tela usam a mesma função.
+  function votosIndicadores(i, lado) {
+    var ok = [], ko = [], total = 0;
+    camadasIndicadores().forEach(function (c) {
+      if (!c.vota || !CFG[c.chave]) return;
+      total++;
+      var passou = false;
+      try { passou = !!c.f(i, lado); } catch (e) { passou = false; }
+      (passou ? ok : ko).push(c.nome.split(' · ')[0]);
+    });
+    return { ok: ok, ko: ko, total: total };
+  }
+  // Scoring: o lado que o gatilho aponta só vira posição se o consenso de
+  // indicadores escolhido no seletor for atingido. 'maioria' evita que um único
+  // filtro zere os sinais; 'todos' é a mesa inteira de acordo.
   function passaScore(i, lado) {
-    var fp = 0, ft = 0;
-    function conta(fn) { ft++; if (fn(i, lado)) fp++; }
-    conta(passaFiltroConfluencia); conta(passaFiltroGann); conta(passaFiltroFVG);
-    conta(passaFiltroSniper); conta(passaFiltro200Matrix); conta(passaFiltroQuantum);
-    return ft === 0 ? true : (fp >= Math.ceil(ft / 2));
+    if (CFG.consenso === 'livre') return true;
+    var v = votosIndicadores(i, lado);
+    if (!v.total) return true;
+    var precisa = CFG.consenso === 'todos' ? v.total : Math.ceil(v.total / 2);
+    return v.ok.length >= precisa;
   }
 
   // Institutional 200 Matrix (Camada 8): filtro de tendência macro.
@@ -712,30 +789,48 @@
     return c;
   }
 
-  // ALVO PELO FIBO: mesma régua do painel (perna pelo cruzamento EMA 8x16,
-  // p0 = extremo antes do cruzamento, p1 = extremo até a vela atual). O alvo é
-  // o nível 1,666 da perna (o "alvo" que o cartão do fibo mostra); 2,333 e
-  // 1,333 entram como alternativas quando o nível padrão já ficou para trás.
-  // p1 usa só velas até i: nada de ler o futuro.
-  function alvoFibo(i, entrada, lado, risco) {
-    var cz = (S.ind && S.ind.cruzes) || [], k = -1;
-    for (var j = 0; j < cz.length; j++) { if (cz[j].i <= i) k = j; else break; }
-    if (k < 0) return null;
-    var cr = cz[k], ini = k > 0 ? cz[k - 1].i : Math.max(0, cr.i - 96);
-    var p0, p1, z;
-    if (cr.dir === 'baixa') {
-      p0 = -Infinity; for (z = ini; z <= cr.i; z++) p0 = Math.max(p0, S.velas[z].high);
-      p1 = Infinity; for (z = cr.i; z <= i; z++) p1 = Math.min(p1, S.velas[z].low);
-    } else {
-      p0 = Infinity; for (z = ini; z <= cr.i; z++) p0 = Math.min(p0, S.velas[z].low);
-      p1 = -Infinity; for (z = cr.i; z <= i; z++) p1 = Math.max(p1, S.velas[z].high);
-    }
-    if (!isFinite(p0) || !isFinite(p1) || p0 === p1) return null;
-    var niveis = [1.666, 2.333, 1.333];
-    for (z = 0; z < niveis.length; z++) {
-      var preco = p0 + (p1 - p0) * niveis[z];
+  // ALVO PELO FIBO AUTOMÁTICO: quem traça os alvos é o núcleo do painel
+  // (core/fibonacci.js), o mesmo que desenha a perna no gráfico — âncora no
+  // cruzamento EMA 8/16, 0 no extremo anterior, 1 no extremo posterior, alvos
+  // em 0,618 / 1,618 / 2,618 / 3,618 / 4,618. O robô pega o primeiro nível à
+  // frente da entrada que pague 1,2R (o 0,618 fica dentro do risco e é parcial)
+  // e guarda o "0" da perna (p0) como invalidação: é dele que sai o corte de
+  // perda automático, para alvo e proteção falarem a mesma língua. Sem perna
+  // válida, cai no ATR 2R. A série vai só até a vela i: nada de ler o futuro.
+  function alvoFibo(i, entrada, lado) {
+    var mod = S.fiboMod;
+    if (!mod || typeof mod.fiboAuto !== 'function' || !S.ind || S.ind.atr[i] == null) return null;
+    var sub = S.velas.slice(0, i + 1).map(function (x) {
+      return { t: x.time, o: x.open, h: x.high, l: x.low, c: x.close };
+    });
+    var plano = null;
+    try { plano = mod.fiboAuto(sub); } catch (e) { plano = null; }
+    if (!plano || plano.invalidada || !plano.niveis || !plano.niveis.length) return null;
+    if ((plano.lado === 'alta' ? 1 : -1) !== lado) return null;
+    var risco = CFG.stop * S.ind.atr[i];
+    // Mesma régua do núcleo (gatilhoDaPerna): o 0,618 fica dentro do risco e
+    // serve de parcial, então o alvo é o primeiro nível que paga 1,2R. Alvo
+    // abaixo de 1R seria pagar menos do que se arrisca.
+    var devolver = function (niv, dist) {
+      return {
+        dist: dist, nivel: niv.preco,
+        nome: 'fibo ' + String(niv.mult).replace('.', ','),
+        parcial: plano.niveis[0] ? plano.niveis[0].preco : null,
+        invalida: plano.p0
+      };
+    };
+    for (var k = 0; k < plano.niveis.length; k++) {
+      var preco = plano.niveis[k].preco;
       var dist = (preco - entrada) * lado;
-      if (dist >= risco * 0.5) return { dist: dist, nivel: preco, nome: 'fibo ' + String(niveis[z]).replace('.', ',') };
+      if (dist / risco >= 1.2) return devolver(plano.niveis[k], dist);
+    }
+    // perna nova (entrada colada no cruzamento): nenhum nível paga 1,2R ainda.
+    // O núcleo usa o último nível nesse caso, desde que pague 0,6R — sem isso
+    // o alvo do fibo nunca aparecia justamente na entrada do cruzamento.
+    var ultimo = plano.niveis[plano.niveis.length - 1];
+    if (ultimo) {
+      var dUlt = (ultimo.preco - entrada) * lado;
+      if (dUlt / risco >= 0.6) return devolver(ultimo, dUlt);
     }
     return null;
   }
@@ -744,8 +839,8 @@
     var m = S.ind;
     if (i < 1 || m.atr[i] == null) return 0;
     // Com sinal escolhido (SuperTrend, Imperial ou a confluência arbitrada) o
-    // gatilho é a virada de lado; o resto do motor — stop, alvo, escada de
-    // travas e o resultado em dólar — continua idêntico ao modo dos ciclos.
+    // gatilho é a virada de lado; o resto do motor — stop, corte, alvo e o
+    // resultado em dólar — continua idêntico ao modo dos ciclos.
     if (S.dir && S.dir.length > i) {
       var a = S.dir[i], b = S.dir[i - 1];
       if (a === 1 && b !== 1) return 1;
@@ -1067,9 +1162,97 @@
     return dir.map(function (x, i) { if (!x) return 0; return lado(i) === -x ? 0 : x; });
   }
 
+  // ── UNIDIRECIONAL: a régua da EMA 200 ──────────────────────────────
+  // Devolve, para cada vela do tempo base, o lado permitido:
+  //   +1  as três leituras fecharam acima da EMA 200 (só compra)
+  //   -1  as três fecharam abaixo (só venda)
+  //    0  leituras misturadas ou sem histórico → stand-by
+  // As leituras menores vêm de window.fetchCandles (1m e 5m, abaixo do tempo
+  // do painel) e são alinhadas pela última vela com time <= o da base.
+  async function regime200(v) {
+    var fontes = [{ velas: v, e200: ema(v.map(function (x) { return x.close; }), 200) }];
+    var tfs = ['1m', '5m'].filter(function (t) { return segTf(t) < segTf(CFG.tf); });
+    for (var k = 0; k < tfs.length; k++) {
+      var mv = null;
+      try { mv = typeof window.fetchCandles === 'function' ? await window.fetchCandles(CFG.ativo, tfs[k], 1000) : null; }
+      catch (e) { mv = null; }
+      var nm = Array.isArray(mv) ? norm(mv) : [];
+      if (nm.length < 220) continue;
+      fontes.push({ velas: nm, e200: ema(nm.map(function (x) { return x.close; }), 200) });
+    }
+    var out = new Array(v.length).fill(0);
+    var ptr = new Array(fontes.length).fill(0);
+    for (var i = 0; i < v.length; i++) {
+      var t = v[i].time, acima = 0, abaixo = 0, lidos = 0;
+      for (var f = 0; f < fontes.length; f++) {
+        var F = fontes[f], j = i;
+        if (f > 0) {
+          while (ptr[f] + 1 < F.velas.length && F.velas[ptr[f] + 1].time <= t) ptr[f]++;
+          j = ptr[f];
+          // a série menor pode começar depois da base: usar a primeira vela
+          // dela para uma vela antiga seria ler o futuro. Sem vela alinhada,
+          // este tempo simplesmente não vota neste ponto.
+          if (F.velas[j].time > t) continue;
+          if (t - F.velas[j].time > 3 * segTf(tfs[f - 1])) continue;
+        }
+        var e = F.e200[j], c = F.velas[j].close;
+        if (e == null || !isFinite(e) || c == null) continue;
+        lidos++;
+        if (c > e) acima++; else if (c < e) abaixo++;
+      }
+      if (!lidos) continue;
+      out[i] = acima === lidos ? 1 : abaixo === lidos ? -1 : 0;
+    }
+    return { dir: out, tempos: fontes.length };
+  }
+
+  function regimeTexto(i) {
+    if (CFG.direcao !== 'unidirecional') return 'livre';
+    if (!S.regime || !S.regime.dir) return 'sem leitura';
+    var r = S.regime.dir[i], t = S.regime.tempos || 1;
+    if (r === 1) return '<span class="rc-pos">compra · ' + t + ' tempos acima</span>';
+    if (r === -1) return '<span class="rc-neg">venda · ' + t + ' tempos abaixo</span>';
+    return '<span class="rc-pill">stand-by · misturado</span>';
+  }
+
+  // O núcleo do fibo é carregado uma vez; os alvos do robô são os mesmos
+  // níveis que o painel desenha. Se o núcleo não carregar, o alvo cai no ATR.
+  function carregarFiboMod() {
+    if (S.fiboMod) return Promise.resolve(S.fiboMod);
+    return import('./core/fibonacci.js')
+      .then(function (m) { S.fiboMod = m; return m; })
+      .catch(function () { return null; });
+  }
+
+  // O lado do sinal só passa se for o lado que a EMA 200 permite. Em 'livre'
+  // nada muda: a camada existe para tirar a escolha da mão, não para opinar
+  // sobre o gatilho.
+  function ladoPermitido(i, s) {
+    if (CFG.direcao !== 'unidirecional' || !s) return s;
+    var reg = S.regime && S.regime.dir ? S.regime.dir[i] : 0;
+    return reg === s ? s : 0;
+  }
+
   /* ── modo de teste: uma vela por passo ───────────────────────────── */
   function novoTeste(i0) {
     return { i: i0, pos: null, ciclos: [], equity: 0, aberto: 0, marcadores: [], inicio: i0 };
+  }
+
+  // FICHA DO CONTRATO: o corte é decidido na ABERTURA, junto com o stop e o
+  // alvo, e não se move mais até o contrato fechar. Em 'auto' ele fica na
+  // metade do caminho até a invalidação da perna do fibo (o "0" dela), nunca
+  // além do stop: alvo e corte saem da mesma estrutura. Sem perna válida, o
+  // corte é metade do risco (0,5R).
+  function corteDoContrato(entrada, lado, risco, invalida) {
+    if (CFG.cortePerda === 'auto') {
+      var ateInv = invalida != null ? Math.abs(entrada - invalida) : 0;
+      var limite = ateInv > 0 ? Math.min(ateInv, risco) : risco;
+      return { nivel: entrada - lado * limite * 0.5, nome: ateInv > 0 ? 'corte fibo' : 'corte 0,5R' };
+    }
+    if (Number(CFG.cortePerda) > 0) {
+      return { nivel: entrada - lado * Number(CFG.cortePerda) * risco, nome: 'corte ' + n(CFG.cortePerda, 1) + 'R' };
+    }
+    return { nivel: null, nome: 'sem corte' };
   }
 
   function abrir(ctx, i, lado) {
@@ -1077,13 +1260,22 @@
     var ent = S.velas[i].close;
     // alvos: 'atr' é o 2R do relatório (padrão), 'fibo' usa a perna do painel,
     // 'medias'/'pilha' projetam a base de médias
-    var alvo;
+    var alvo, invalida = null;
     if (CFG.alvos === 'atr') alvo = { dist: CFG.alvo * risco, nivel: ent + lado * CFG.alvo * risco, nome: 'ATR ' + CFG.alvo + 'R' };
-    else if (CFG.alvos === 'fibo') alvo = alvoFibo(i, ent, lado, risco) || { dist: CFG.alvo * risco, nivel: ent + lado * CFG.alvo * risco, nome: 'ATR ' + CFG.alvo + 'R' };
+    else if (CFG.alvos === 'fibo') {
+      var f = alvoFibo(i, ent, lado);
+      if (f) invalida = f.invalida;
+      alvo = f || { dist: CFG.alvo * risco, nivel: ent + lado * CFG.alvo * risco, nome: 'ATR ' + CFG.alvo + 'R' };
+    }
     else alvo = alvoPorMedias(i, ent, lado);
+    // a ficha: entrada, stop, corte e alvo fechados agora
+    var ct = corteDoContrato(ent, lado, risco, invalida);
     ctx.pos = {
       lado: lado, i: i, entrada: ent, risco: risco, tamanho: CFG.lote,
       stop: ent - lado * risco, alvo: alvo.nivel, alvoNome: alvo.nome,
+      // "0" da perna do fibo: nível em que a leitura que gerou o alvo morre.
+      invalida: invalida,
+      corteNivel: ct.nivel, corteNome: ct.nome,
       // unidade da escada: no modo relatório ela é o risco (passo de 1R, como
       // sempre foi); nos modos de base ela é a distância até o alvo, então a
       // escada sobe em direção às médias (1/3, 2/3, 3/3 do alvo).
@@ -1157,13 +1349,17 @@
     var principal = (p.realizado || 0) + legRes;
     var hedgeRes = p.hedge ? (p.hedge.resultado || 0) : 0;
     var total = principal + hedgeRes + p.pnlTravas;
-    ctx.ciclos.push({
+    var ciclo = {
       i: p.i, saida: i, lado: p.lado, entrada: p.entrada, precoSaida: preco, motivo: motivo,
       risco: p.risco, stop: p.stop, alvo: p.alvo, alvoNome: p.alvoNome, unidade: p.unidade, tamanho: p.tamanho,
       reentradas: p.reentradas || 0, travaModo: CFG.travaModo,
       principal: principal, travas: p.pnlTravas, hedge: hedgeRes,
       total: total, r: total / (p.risco * p.tamanho), lista: p.travas.slice()
-    });
+    };
+    ctx.ciclos.push(ciclo);
+    // o ciclo fechado vai para o historico do navegador: antes ele morria com a
+    // pagina e o resultado do dia nao podia ser revisado nem exportado
+    histAdd(ciclo, 'simples');
     ctx.equity += total;
     ctx.pos = null;
     tgAlert({ type: 'close', side: p.lado, entry: p.entrada, exit: preco, motivo: motivo, total: total, r: total / (p.risco * p.tamanho) });
@@ -1418,10 +1614,11 @@
     p.layers.forEach(function (l) {
       pnl += (preco - l.entrada) * p.lado * l.tamanho;
     });
-    var q = { lado: p.lado === 1 ? 'compra' : 'venda', entrada: avgPrice, precoSaida: preco,
+    var q = { i: p.i, lado: p.lado === 1 ? 'compra' : 'venda', entrada: avgPrice, precoSaida: preco,
       tamanho: totalSize, total: pnl, risco: p.risco, saida: i, lista: [], reentradas: 0,
       motivo: motivo };
     ctx.ciclos.push(q);
+    histAdd(q, 'grid');
     tgAlert({ type: 'close', side: p.lado, entry: avgPrice, exit: preco, motivo: motivo, total: pnl, r: p.risco ? pnl / (p.risco * totalSize) : 0 });
     ctx.pos = null;
     ctx.marcadores.push({ i: i, preco: preco, lado: p.lado, tipo: motivo });
@@ -1528,7 +1725,7 @@
 
     var abriuAgora = false;
     if (!p) {
-      var s = sinalEm(i);
+      var s = ladoPermitido(i, sinalEm(i));
              if (s && passaFiltroBase(i, s) && passaFiltroClimax(i, s) && passaScore(i, s)) { abrir(ctx, i, s); abriuAgora = true; }
     }
 
@@ -1576,7 +1773,16 @@
       var d = p.risco;
       // stop e alvo primeiro: e a ordem conservadora do relatorio
       var stopPego = (p.lado === 1 && v.low <= p.stop) || (p.lado === -1 && v.high >= p.stop);
-      if (stopPego && CFG.hedge === 'auto') {
+      // CORTE DA FICHA: o nível foi definido na abertura do contrato, junto com
+      // o stop e o alvo, e não é recalculado a cada vela. O preço de saída é o
+      // pior entre o nível e a abertura da vela, como no stop: se abriu furado,
+      // o corte não vira desconto.
+      var corteNivel = p.corteNivel;
+      var corteNome = p.corteNome || 'corte';
+      var cortou = corteNivel != null && (p.lado === 1 ? v.low <= corteNivel : v.high >= corteNivel);
+      if (cortou) {
+        fechar(ctx, i, p.lado === 1 ? Math.min(corteNivel, v.open) : Math.max(corteNivel, v.open), corteNome);
+      } else if (stopPego && CFG.hedge === 'auto') {
         // TRAVA DE PROTEÇÃO: o stop não encerra no prejuízo, ele VIRA contra-ordem
         // (numa venda do principal, a trava é uma compra) com o mesmo tamanho. O
         // principal fica travado no stop e o ciclo só fecha no zero ou acima —
@@ -1585,6 +1791,7 @@
         p.realizado = (p.realizado || 0) + (precoStop - p.entrada) * p.lado * p.tamanho;
         p.legAberta = false;   // a perna principal foi encerrada no stop
         p.entrada = precoStop;
+        p.corteNivel = null;   // o contrato virou contra-ordem: a ficha antiga morre
         p.hedge = { lado: -p.lado, preco: precoStop, tamanho: p.tamanho, alvo: precoStop - p.lado * p.risco, resultado: 0 };
       } else if (stopPego) {
         fechar(ctx, i, p.lado === 1 ? Math.min(p.stop, v.open) : Math.max(p.stop, v.open), 'stop');
@@ -1666,6 +1873,9 @@
     S.serie = S.chart.addCandlestickSeries({ upColor: C.verde, downColor: C.vermelho, borderVisible: false, wickUpColor: C.verde, wickDownColor: C.vermelho });
     S.ema8 = S.chart.addLineSeries({ color: '#2979FF', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: 'EMA 8' });
     S.ema16 = S.chart.addLineSeries({ color: '#E91E63', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: 'EMA 16' });
+    // EMA 200: a régua do unidirecional. Fina e neutra: não é sinal, é o
+    // nível que autoriza ou bloqueia o lado.
+    S.ema200 = S.chart.addLineSeries({ color: '#9aa0a6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: 'EMA 200' });
   }
   // Dimensiona o grafico pelo tamanho real da caixa e, se o v4 deixar o
   // conteudo no tamanho antigo, reaplica: era isso que fazia o grafico passar
@@ -1723,6 +1933,11 @@
         var i = de + k, v = (e16 && e16[i] != null) ? e16[i] : null;
         return v == null ? null : { time: x.time, value: v };
       }).filter(function (x) { return x != null; }));
+      var e200 = S.ind.ma200;
+      if (S.ema200 && e200) S.ema200.setData(fatia.map(function (x, k) {
+        var i = de + k, v = (e200[i] != null) ? e200[i] : null;
+        return v == null ? null : { time: x.time, value: v };
+      }).filter(function (x) { return x != null; }));
     }
     limpar();
     var marcas = [];
@@ -1740,7 +1955,8 @@
         marcas.push({ time: S.velas[p.i].time, position: p.lado === 1 ? 'belowBar' : 'aboveBar', color: C.vermelho, shape: p.lado === 1 ? 'arrowUp' : 'arrowDown', text: (p.lado === 1 ? 'COMPRA ' : 'VENDA ') + n(p.entrada, 0) });
         linha(p.entrada, '#5c6068', 'entrada', true);
         linha(p.stop, C.vermelho, 'stop');
-        linha(p.alvo, C.verde, 'alvo 2R');
+        linha(p.alvo, C.verde, p.alvoNome || 'alvo');
+        if (p.corteNivel != null) linha(p.corteNivel, C.ouro, p.corteNome || 'corte');
         p.travas.forEach(function (t) { linha(t.preco, C.ouro, Math.round(t.nivel * 100) / 100 + 'R', true); });
       }
     }
@@ -1749,6 +1965,36 @@
   }
 
   /* ── painéis ────────────────────────────────────────────────────── */
+  // AUDITORIA DAS CAMADAS: a mesma lista que o consenso usa, linha por linha.
+  // O estado aparece sempre (mesmo antes de rodar o teste); o voto só quando
+  // existe vela carregada. É a resposta para "por que não abriu?" — mostra
+  // quem confirmou e quem barrou o lado do gatilho.
+  function pintarAuditoria(i, ladoRef) {
+    if (!el.auditoria) return;
+    var temVela = i != null && i >= 0 && S.ind && S.ind.atr && S.ind.atr[i] != null;
+    var linhasA = ['<tr><th>camada</th><th>on</th><th class="n">voto</th><th>o que olha</th></tr>'];
+    camadasIndicadores().forEach(function (c) {
+      var ligada = !!CFG[c.chave], voto = '--';
+      if (ligada && temVela) {
+        var ok = false;
+        try { ok = !!c.f(i, ladoRef); } catch (e) { ok = false; }
+        voto = ok ? '<span class="rc-pos">confirma</span>' : '<span class="rc-neg">contra</span>';
+        if (!c.vota) voto += ' <span class="rc-pill">portão</span>';
+      } else if (ligada) voto = '<span class="rc-pill">sem vela</span>';
+      linhasA.push('<tr><td>' + c.nome + '</td><td><input type="checkbox" data-camada="' + c.id + '"' +
+        (ligada ? ' checked' : '') + '></td><td class="n">' + voto + '</td><td class="d">' + c.desc + '</td></tr>');
+    });
+    // as duas camadas de permissão: não são indicador, são a régua do lado
+    var vtA = temVela ? votosIndicadores(i, ladoRef) : { ok: [], total: 0 };
+    linhasA.push('<tr><td>Régua EMA 200 · 1m/5m/painel</td><td>—</td><td class="n">' +
+      (temVela ? regimeTexto(i) : '--') +
+      '</td><td class="d">define o lado permitido; leitura misturada é stand-by</td></tr>');
+    linhasA.push('<tr><td>Consenso da entrada</td><td>—</td><td class="n">' +
+      (temVela ? vtA.ok.length + '/' + vtA.total + ' · ' + CFG.consenso : '--') +
+      '</td><td class="d">maioria = metade das camadas ligadas confirma</td></tr>');
+    el.auditoria.innerHTML = linhasA.join('');
+  }
+
   function pintarTeste() {
     var ctx = S.teste;
     if (!ctx) { el.estado.innerHTML = '<i>modo de teste parado</i><b>--</b>'; return; }
@@ -1765,7 +2011,10 @@
       ['estado', p ? '<span class="' + (p.lado === 1 ? 'rc-pos' : 'rc-neg') + '">' + (p.lado === 1 ? 'COMPRADO' : 'VENDIDO') + '</span>' : 'fora do mercado'],
       ['vela', hhmm(v.time) + ' · ' + n(v.close, 1)],
       ['entrada', p ? n(p.entrada, 1) : '--'],
-      ['stop / alvo', p ? n(p.stop, 1) + ' / ' + n(p.alvo, 1) + (p.alvoNome ? ' · ' + p.alvoNome : '') : '--'],
+      ['stop · 1 ATR', p ? n(p.stop, 1) : '--'],
+      ['corte', p ? (p.corteNivel != null ? n(p.corteNivel, 1) + ' · ' + p.corteNome : 'sem corte') : '--'],
+      ['alvo', p ? n(p.alvo, 1) + (p.alvoNome ? ' · ' + p.alvoNome : '') : '--'],
+      ['EMA 200', regimeTexto(ctx.i)],
       ['travas abertas', p ? String(p.travas.filter(function (t) { return t.estado === 'aberta'; }).length) : '0'],
       ['resultado aberto', '<span class="' + cls(aberto) + '">' + usd(aberto) + '</span>'],
       ['ciclos fechados', String(ctx.ciclos.length)],
@@ -1802,20 +2051,40 @@
 
     // proximo disparo
     var i = ctx.i, m = S.ind;
+    // auditoria das camadas: o voto é do lado do contrato aberto ou do gatilho
+    if (m && m.atr[i] != null) pintarAuditoria(i, (p && p.lado) || (m.e8[i] > m.e16[i] ? 1 : -1));
     if (m && m.atr[i] != null) {
       var r = m.rsi[i], at = m.atr[i], preco = v.close;
       var ladoPrev = m.e8[i] > m.e16[i] ? 1 : -1;
-      var alvoPrev = alvoPorMedias(i, preco, ladoPrev);
+      // a ficha que o robô abriria agora, com a mesma fonte de alvo do motor
+      var alvoPrev;
+      if (CFG.alvos === 'fibo') {
+        alvoPrev = alvoFibo(i, preco, ladoPrev) ||
+          { dist: CFG.alvo * at, nivel: preco + ladoPrev * CFG.alvo * at, nome: 'ATR ' + CFG.alvo + 'R · sem perna' };
+      } else if (CFG.alvos === 'atr') {
+        alvoPrev = { dist: CFG.alvo * at, nivel: preco + ladoPrev * CFG.alvo * at, nome: 'ATR ' + CFG.alvo + 'R' };
+      } else alvoPrev = alvoPorMedias(i, preco, ladoPrev);
+      var ctPrev = corteDoContrato(preco, ladoPrev, at, alvoPrev.invalida != null ? alvoPrev.invalida : null);
       var baseTxt = m.base.map(function (b) {
         return b.nome.replace('EMA ', 'e').replace('MA ', 'm') + ' ' + (b.s[i] != null ? n(b.s[i], 0) : '--');
       }).join(' · ');
+      // o voto dos 30+ indicadores: é esta linha que diz por que o robô está
+      // (ou não está) posicionado — quem confirmou e quem barrou o lado
+      var vt = votosIndicadores(i, ladoPrev);
+      var vtTxt = vt.total
+        ? vt.ok.length + '/' + vt.total + ' confirmam · pede ' +
+          (CFG.consenso === 'livre' ? 'sem camada' : CFG.consenso === 'todos' ? 'todos' : 'a maioria') +
+          (vt.ko.length ? ' · contra: ' + vt.ko.join(', ') : ' · nenhum contra')
+        : 'nenhuma camada ligada';
       el.disparo.innerHTML = [
         ['cruzamento', m.e8[i] > m.e16[i] ? 'EMA8 acima' : 'EMA8 abaixo'],
         ['RSI 14', n(r, 1) + (r > 55 ? ' · força de compra' : r < 45 ? ' · força de venda' : ' · sem força')],
         ['ATR 14', n(at, 1)],
         ['base de médias', baseTxt],
-        ['alvo pela base', n(alvoPrev.nivel, 1) + ' · ' + alvoPrev.nome],
-        ['se entrar agora', 'stop ' + n(preco - ladoPrev * at, 1) + ' · risco 1 ATR']
+        ['30+ indicadores', vtTxt],
+        ['alvo', n(alvoPrev.nivel, 1) + ' · ' + alvoPrev.nome],
+        ['se entrar agora', 'stop ' + n(preco - ladoPrev * at, 1) + ' (1 ATR) · ' +
+          (ctPrev.nivel != null ? ctPrev.nome + ' ' + n(ctPrev.nivel, 1) : 'sem corte')]
       ].map(function (l) { return '<i>' + l[0] + '</i><b>' + l[1] + '</b>'; }).join('');
     }
     desenhar();
@@ -1887,36 +2156,41 @@
   // velasExternas: serie pronta (ex.: core/dados/m15_btcusdt_15m.json) para
   // estudar o robo em papel sem depender da ponte nem do modo ao vivo.
   async function preparar(velasExternas) {
-    el.rodar.textContent = 'lendo...'; el.rodar.disabled = true;
+    if (el.rodarLb) el.rodarLb.textContent = 'lendo...';
+    el.rodar.disabled = true;
     var externa = Array.isArray(velasExternas) && velasExternas.length > 80;
     try {
       S.velas = externa ? norm(velasExternas) : await carregarVelas();
       if (S.velas.length < 80) throw new Error('série curta');
       S.ind = indicadores(S.velas);
       S.dir = await construirDirecao(S.velas);
+      S.regime = CFG.direcao === 'unidirecional' ? await regime200(S.velas) : null;
+      await carregarFiboMod();
       // serie externa e a serie inteira do estudo: o teste comeca no primeiro
       // ponto valido para estudar todos os ciclos, e nao na janela dos ultimos
       // 900 que o acompanhamento ao vivo usa
       S.teste = novoTeste(externa ? 20 : Math.max(20, S.velas.length - 900));
       pintarTeste();
       el.aviso.textContent = externa
-        ? 'Série do estudo · ' + S.velas.length + ' velas de ' + CFG.tf + ' em ' + CFG.ativo + '. O robô opera vela por vela sobre ela: ▶ testar segue de onde parou.'
-        : 'Série real de ' + S.velas.length + ' velas de ' + CFG.tf + ' em ' + CFG.ativo + '. Teste posicionado no início da janela: toque em ▶ para o robô operar vela por vela, como se fosse ao vivo.';
+        ? 'Série do estudo · ' + S.velas.length + ' velas de ' + CFG.tf + ' em ' + CFG.ativo + '. O robô opera vela por vela sobre ela: "testar" segue de onde parou.'
+        : 'Série real de ' + S.velas.length + ' velas de ' + CFG.tf + ' em ' + CFG.ativo + '. Teste posicionado no início da janela: toque em testar para o robô operar vela por vela, como se fosse ao vivo.';
     } catch (e) {
       el.aviso.textContent = 'Não consegui ler a série agora. Toque em Rodar de novo em alguns segundos.';
-    } finally { el.rodar.textContent = 'Rodar'; el.rodar.disabled = false; }
+    } finally { if (el.rodarLb) el.rodarLb.textContent = 'Rodar'; el.rodar.disabled = false; }
   }
 
   function tocar() {
     if (S.timer) { parar(); return; }
     if (!S.teste) { preparar().then(tocar); return; }
-    el.play.classList.add('on'); el.play.textContent = '❚❚';
+    el.play.classList.add('on'); el.play.setAttribute('aria-pressed', 'true');
+    if (el.playLb) el.playLb.textContent = 'pausar';
     S.timer = setInterval(function () { if (!passo()) parar(); }, S.ms);
   }
   function parar() {
     if (S.timer) clearInterval(S.timer);
     S.timer = null;
-    if (el.play) { el.play.classList.remove('on'); el.play.textContent = '▶'; }
+    if (el.play) { el.play.classList.remove('on'); el.play.setAttribute('aria-pressed', 'false');
+      if (el.playLb) el.playLb.textContent = 'testar'; }
   }
   function avancar(k) {
     parar();
@@ -1928,6 +2202,88 @@
   function lerPref() { try { return JSON.parse(localStorage.getItem(CHAVE) || '{}'); } catch (e) { return {}; } }
   function gravarPref(o) { try { localStorage.setItem(CHAVE, JSON.stringify(o)); } catch (e) {} }
   function chaveInicio() { return CFG.ativo + '|' + CFG.tf; }
+
+  /* ── HISTÓRICO DE POSIÇÕES FECHADAS (persistente) ────────────────────
+     Todo ciclo que fecha entra numa lista no navegador. Antes o resultado
+     do dia vivia só em memória e sumia ao recarregar a página, o que impedia
+     revisar os trades e mandar o histórico para fora. A lista guarda o
+     suficiente para auditar: ativo, tempo, lado, preços, motivo da saída,
+     resultado por perna e em R. O id evita duplicar quando o mesmo trecho da
+     série é rodado de novo. */
+  var CHAVE_HIST = 'vx.robo.fechadas.v1';
+  function histLer() {
+    try {
+      var l = JSON.parse(localStorage.getItem(CHAVE_HIST) || '[]');
+      return Array.isArray(l) ? l : [];
+    } catch (e) { return []; }
+  }
+  function histGravar(lista) {
+    try { localStorage.setItem(CHAVE_HIST, JSON.stringify(lista)); } catch (e) {}
+    histPintar();
+  }
+  function histHoje() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function histPintar() {
+    if (!el || !el.histN) return;
+    var l = histLer(), hoje = histHoje(), nDia = 0, somaDia = 0;
+    l.forEach(function (x) {
+      if (String(x.fechada_em || '').slice(0, 10) === hoje) { nDia++; somaDia += Number(x.total) || 0; }
+    });
+    el.histN.textContent = l.length + ' salvas' + (nDia ? ' · hoje ' + nDia + ' · ' + usd(somaDia) : '');
+  }
+  function histAdd(ciclo, modo) {
+    try {
+      var v = S.velas || [];
+      var tEnt = v[ciclo.i] ? v[ciclo.i].time : null;
+      var tSai = v[ciclo.saida] ? v[ciclo.saida].time : null;
+      var reg = {
+        id: [CFG.ativo, CFG.tf, modo, ciclo.i, ciclo.saida, ciclo.lado, Number(ciclo.total || 0).toFixed(6)].join('|'),
+        ativo: CFG.ativo, tf: CFG.tf, modo: modo || 'simples',
+        lado: ciclo.lado === 1 ? 'compra' : 'venda',
+        entrada: ciclo.entrada, saida_preco: ciclo.precoSaida,
+        stop: ciclo.stop, alvo: ciclo.alvo, tamanho: ciclo.tamanho,
+        motivo: ciclo.motivo, principal: ciclo.principal, travas: ciclo.travas, hedge: ciclo.hedge,
+        total: ciclo.total, r: ciclo.r, reentradas: ciclo.reentradas || 0,
+        sinal: CFG.sinal, filtro: CFG.filtro, protecao: CFG.hedge,
+        aberta_em: tEnt ? new Date(tEnt * 1000).toISOString() : null,
+        fechada_em: tSai ? new Date(tSai * 1000).toISOString() : new Date().toISOString()
+      };
+      var l = histLer();
+      for (var k = 0; k < l.length; k++) if (l[k].id === reg.id) return;
+      l.push(reg);
+      if (l.length > 5000) l = l.slice(l.length - 5000);
+      histGravar(l);
+    } catch (e) {}
+  }
+  function histCsv() {
+    var cols = ['id', 'ativo', 'tf', 'modo', 'lado', 'entrada', 'saida_preco', 'stop', 'alvo', 'tamanho',
+      'motivo', 'principal', 'travas', 'hedge', 'total', 'r', 'reentradas', 'sinal', 'filtro', 'protecao',
+      'aberta_em', 'fechada_em'];
+    var lin = [cols.join(';')];
+    histLer().forEach(function (x) {
+      lin.push(cols.map(function (c) {
+        var s = x[c] == null ? '' : String(x[c]);
+        return /[;";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(';'));
+    });
+    return lin.join('\r\n');
+  }
+  function baixar(nome, texto, mime) {
+    try {
+      var a = document.createElement('a');
+      var u = URL.createObjectURL(new Blob([texto], { type: mime }));
+      a.href = u; a.download = nome;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(u); a.remove(); } catch (e) {} }, 1000);
+    } catch (e) {}
+  }
+  function histNome(ext) {
+    var d = new Date();
+    return 'robo-fechadas-' + CFG.ativo + '-' + CFG.tf + '-' + histHoje() +
+      '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + '.' + ext;
+  }
 
   function inicioDoTeste(v) {
     var p = lerPref(), ts = p[chaveInicio()];
@@ -1969,7 +2325,8 @@
 
   function vivoLigar() {
     S.vivo = true;
-    el.vivo.classList.add('on'); el.vivo.textContent = '● ao vivo';
+    el.vivo.classList.add('on'); el.vivo.setAttribute('aria-pressed', 'true');
+    if (el.vivoLb) el.vivoLb.textContent = 'ao vivo';
     if (S.timer) parar();
     vivoRodar();
     S.vivoTimer = setInterval(vivoRodar, 20000);
@@ -1978,7 +2335,8 @@
     S.vivo = false;
     if (S.vivoTimer) clearInterval(S.vivoTimer);
     S.vivoTimer = null;
-    el.vivo.classList.remove('on'); el.vivo.textContent = '● ao vivo';
+    el.vivo.classList.remove('on'); el.vivo.setAttribute('aria-pressed', 'false');
+    if (el.vivoLb) el.vivoLb.textContent = 'ao vivo';
     el.vivoLinha.textContent = 'modo ao vivo desligado';
   }
   function alternarVivo() { if (S.vivo) vivoDesligar(); else vivoLigar(); }
@@ -1991,53 +2349,117 @@
   }
 
   /* ── interface ──────────────────────────────────────────────────── */
+  /* icones em SVG de traco: os glifos de texto (▶ ● ›) ficavam datados e
+     dependiam da fonte do sistema, cada maquina desenhava de um jeito */
+  function ico(nome) {
+    var p = {
+      sinal: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+      contrato: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/>',
+      mesa: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+      execucao: '<path d="M5 4l14 8-14 8V4z"/>',
+      rodar: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+      testar: '<path d="M7 4l13 8-13 8V4z"/>',
+      vela: '<path d="M5 4l10 8-10 8V4z"/><path d="M19 5v14"/>',
+      ciclo: '<path d="M4 4l8 8-8 8V4z"/><path d="M13 4l8 8-8 8V4z"/>',
+      reiniciar: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/>',
+      vivo: '<path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="1.8"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/>',
+      abrir: '<path d="M7 17L17 7"/><path d="M8 7h9v9"/>',
+      grafico: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 4-6"/>',
+      conta: '<rect x="2" y="6" width="20" height="13" rx="3"/><path d="M2 11h20"/>',
+      alvo: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+      livro: '<path d="M4 4h9a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4z"/><path d="M16 7h4v13h-4"/>',
+      aud: '<path d="M12 3l7 3v6c0 4.2-3 7.5-7 9-4-1.5-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+      telegram: '<path d="M21 4L3 11l5 2 2 6 3-4 5 3z"/>',
+      hist: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/><path d="M12 8v5l3 2"/>',
+      sync: '<path d="M20.5 12a8.5 8.5 0 0 1-14.4 6.1"/><path d="M3.5 12A8.5 8.5 0 0 1 17.9 5.9"/><path d="M3 4v5h5"/><path d="M21 20v-5h-5"/>'
+    }[nome] || '';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
+  }
+
   function estilo() {
     if (document.getElementById('rc-estilo')) return;
     var s = document.createElement('style'); s.id = 'rc-estilo';
+    // seta do select como SVG: a nativa muda de tamanho e de cor em cada
+    // navegador e e o que mais deixava o cartao com cara de formulario antigo
+    var SETA = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E";
     s.textContent = [
       // a media query olha a janela, mas o cartao vive numa gaveta de ~300px:
       // sem container query ele continuava em duas colunas e o grafico ficava
       // com 128px de largura
-      '#robo-ciclos-card{background:#fff;border:1px solid ' + C.linha + ';border-radius:12px;padding:10px 11px;font-family:Inter,system-ui,sans-serif;color:' + C.tinta + ';font-size:11px;container-type:inline-size}',
+      '#robo-ciclos-card{background:linear-gradient(180deg,#fff 0%,#fbfcfe 100%);border:1px solid #e7eaf0;border-radius:16px;padding:12px 13px;font-family:Inter,system-ui,sans-serif;color:' + C.tinta + ';font-size:11px;container-type:inline-size;box-shadow:0 1px 2px rgba(16,24,40,.04),0 14px 32px -22px rgba(16,24,40,.45)}',
       '#robo-ciclos-card *{box-sizing:border-box}',
-      '.rc-topo{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-bottom:8px}',
-      '.rc-campo{display:flex;flex-direction:column;gap:2px}',
-      '.rc-campo span{font-size:8px;letter-spacing:.6px;text-transform:uppercase;color:' + C.fraco + '}',
-      'select.rc-sel{border:1px solid ' + C.linha + ';border-radius:7px;padding:4px 6px;font-size:11px;font-family:inherit;background:#fff;color:' + C.tinta + '}',
-      '.rc-btn{border:1px solid ' + C.linha + ';background:#fff;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;color:' + C.tinta + ';min-height:32px;font-family:inherit}',
-      '.rc-btn.on{background:' + C.vermelho + ';border-color:' + C.vermelho + ';color:#fff}',
+      // quatro grupos com legenda (sinal / contrato / mesa / execucao): com 12
+      // seletores numa fila unica o cartao ficava alto e os botoes caiam longe
+      '.rc-topo{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:8px;margin-bottom:10px}',
+      '.rc-grupo{border:1px solid #eef0f5;border-radius:14px;background:#fff;padding:9px 11px 11px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.03)}',
+      '.rc-grupo>b{flex:0 0 100%;display:flex;align-items:center;gap:6px;font-size:9px;letter-spacing:.9px;text-transform:uppercase;color:#8b93a7;font-weight:700;margin-bottom:1px}',
+      '.rc-grupo>b svg,.rc-bloco h4 svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}',
+      '@container (max-width:640px){.rc-topo{grid-template-columns:1fr}}',
+      '.rc-aud{width:100%;border-collapse:separate;border-spacing:0;font-size:10px;font-variant-numeric:tabular-nums}',
+      '.rc-aud th{position:sticky;top:0;z-index:1;background:#fbfcfe;text-align:left;font-size:8px;letter-spacing:.5px;text-transform:uppercase;color:#8b93a7;border-bottom:1px solid #eef0f5;padding:5px 4px;font-weight:700}',
+      '.rc-aud td{border-bottom:1px solid #f4f5f8;padding:5px 4px;vertical-align:top}',
+      '.rc-aud tr:hover td{background:#fafbff}',
+      '.rc-aud td.n{text-align:right;white-space:nowrap}',
+      '.rc-aud td.d{color:#8b93a7;font-size:9.5px;line-height:1.4}',
+      '.rc-aud input[type=checkbox],.rc-tg input[type=checkbox]{appearance:none;-webkit-appearance:none;width:15px;height:15px;margin:0;border:1.5px solid #d3d8e3;border-radius:5px;background:#fff;cursor:pointer;position:relative;transition:border-color .15s,background .15s}',
+      '.rc-aud input[type=checkbox]:hover,.rc-tg input[type=checkbox]:hover{border-color:#2979FF}',
+      '.rc-aud input[type=checkbox]:checked,.rc-tg input[type=checkbox]:checked{background:#2979FF;border-color:#2979FF}',
+      '.rc-aud input[type=checkbox]:checked::after,.rc-tg input[type=checkbox]:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}',
+      '.rc-aud input[type=checkbox]:focus-visible,.rc-tg input[type=checkbox]:focus-visible{box-shadow:0 0 0 3px rgba(41,121,255,.18);outline:none}',
+      '.rc-campo{display:flex;flex-direction:column;gap:3px}',
+      '.rc-campo span{font-size:8.5px;letter-spacing:.55px;text-transform:uppercase;color:#8b93a7;font-weight:600}',
+      // max-width:100% no seletor: o texto da opção mais longa ("EMAs MTF
+      // (pilha 8/16/55/56/89/98/200)") não deixa a coluna do grupo estourar
+      'select.rc-sel{max-width:100%;appearance:none;-webkit-appearance:none;border:1px solid #e2e6ee;border-radius:10px;padding:6px 26px 6px 10px;font-size:11px;font-family:inherit;background:#fff url("' + SETA + '") no-repeat right 8px center/11px 11px;color:' + C.tinta + ';cursor:pointer;transition:border-color .15s,box-shadow .15s}',
+      'select.rc-sel:hover{border-color:#cfd6e4}',
+      'select.rc-sel:focus{outline:none;border-color:#2979FF;box-shadow:0 0 0 3px rgba(41,121,255,.15)}',
+      '.rc-campo{min-width:0;max-width:100%}',
+      '#robo-ciclos-card .rc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:0;border:1px solid #e2e6ee;background:#fff;border-radius:10px;padding:0 12px;height:34px;font-size:11px;font-weight:600;cursor:pointer;color:' + C.tinta + ';font-family:inherit;box-shadow:0 1px 2px rgba(16,24,40,.04);transition:transform .12s ease,border-color .15s,box-shadow .15s,background .15s}',
+      '#robo-ciclos-card .rc-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}',
+      '#robo-ciclos-card .rc-btn:hover{border-color:#cfd6e4;box-shadow:0 6px 16px -10px rgba(16,24,40,.5);transform:translateY(-1px)}',
+      '#robo-ciclos-card .rc-btn:active{transform:translateY(0);box-shadow:none}',
+      '#robo-ciclos-card .rc-btn:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(41,121,255,.18)}',
+      '#robo-ciclos-card .rc-btn.on{background:linear-gradient(180deg,#ff5a5a,#e02424);border-color:#e02424;color:#fff;box-shadow:0 8px 18px -10px rgba(224,36,36,.8)}',
       // minmax(0,..) e min-width:0 nas colunas: sem isso a coluna da conta
       // não encolhe abaixo do próprio conteúdo e passa por cima do gráfico,
       // cobrindo os sinais e os rótulos de preço na gaveta estreita
-      '.rc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}',
+      '.rc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:10px}',
       '.rc-grid > *{min-width:0}',
       '@media(max-width:820px){.rc-grid{grid-template-columns:minmax(0,1fr)}}',
       '@container (max-width:640px){.rc-grid{grid-template-columns:minmax(0,1fr)}.rc-graf{height:220px}}',
-      '.rc-bloco{border:1px solid ' + C.linha + ';border-radius:10px;padding:8px;background:#fff;overflow:hidden;min-width:0}',
-      '.rc-bloco h4{margin:0 0 6px;font-size:8.5px;letter-spacing:1px;text-transform:uppercase;color:' + C.fraco + ';font-weight:700}',
-      '.rc-graf{height:250px;width:100%;border-radius:8px;overflow:hidden}',
+      '.rc-bloco{border:1px solid #eef0f5;border-radius:14px;padding:10px 12px;background:#fff;overflow:hidden;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.03)}',
+      '.rc-bloco h4{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:9px;letter-spacing:.9px;text-transform:uppercase;color:#8b93a7;font-weight:700}',
+      '.rc-graf{height:250px;width:100%;border-radius:12px;overflow:hidden}',
       '@media(max-width:820px){.rc-graf{height:200px}}',
       '.rc-kv{display:grid;grid-template-columns:1fr auto;gap:3px 8px;font-size:11px;font-variant-numeric:tabular-nums}',
       '.rc-kv i{font-style:normal;color:' + C.fraco + '}',
       '.rc-kv b{font-weight:600;text-align:right}',
       '.rc-livro{width:100%;border-collapse:collapse;font-size:10.5px;font-variant-numeric:tabular-nums}',
-      '.rc-livro th{text-align:left;font-size:8px;letter-spacing:.5px;text-transform:uppercase;color:' + C.fraco + ';border-bottom:1px solid ' + C.linha + ';padding:3px 2px;font-weight:700}',
-      '.rc-livro td{border-bottom:1px solid #f2f2f4;padding:3px 2px;white-space:nowrap}',
+      '.rc-livro th{position:sticky;top:0;z-index:1;background:#fbfcfe;text-align:left;font-size:8px;letter-spacing:.5px;text-transform:uppercase;color:#8b93a7;border-bottom:1px solid #eef0f5;padding:5px 4px;font-weight:700}',
+      '.rc-livro td{border-bottom:1px solid #f4f5f8;padding:5px 4px;white-space:nowrap}',
+      '.rc-livro tr:hover td{background:#fafbff}',
       '.rc-livro td.n,.rc-livro th.n{text-align:right}',
       '.rc-livro tr.principal td{background:#fbfbfc;font-weight:600}',
       '.rc-pos{color:' + C.verde + ';font-weight:700}', '.rc-neg{color:' + C.vermelho + ';font-weight:700}',
-      '.rc-pill{display:inline-block;padding:1px 6px;border-radius:99px;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}',
+      '.rc-pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}',
       '.rc-pill.alvo{background:#eaf6ef;color:' + C.verde + '}', '.rc-pill.corte{background:#fdecec;color:' + C.vermelho + '}',
       '.rc-pill.aberta{background:#fff4e0;color:#8a6200}', '.rc-pill.encerrada{background:#f0f0f2;color:' + C.fraco + '}',
       '.rc-pill.parcial{background:#eaf0fd;color:#2962ff}',
-      '.rc-vivo-linha{font-size:10px;color:' + C.fraco + ';margin:0 0 8px;font-variant-numeric:tabular-nums}',
+      '.rc-vivo-linha{font-size:10px;color:#8b93a7;margin:0 0 9px;padding:6px 10px;border-radius:10px;background:#f8f9fc;border:1px solid #eef0f5;font-variant-numeric:tabular-nums}',
       '.rc-vivo-linha b{color:' + C.vermelho + ';letter-spacing:.5px}',
       '.rc-tg{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:10px;flex-wrap:wrap}',
-      '.rc-tg input[type=text]{flex:1;min-width:180px;padding:3px 6px;border:1px solid ' + C.linha + ';border-radius:6px;font-size:10px}',
-      '.rc-tg label{display:flex;align-items:center;gap:4px}',
-      '.rc-btn-sm{padding:2px 8px;font-size:10px}',
+      '.rc-tg input[type=text]{flex:1;min-width:180px;padding:6px 10px;border:1px solid #e2e6ee;border-radius:10px;font-size:10px;background:#fff;color:' + C.tinta + ';transition:border-color .15s,box-shadow .15s}',
+      '.rc-tg input[type=text]:focus{outline:none;border-color:#2979FF;box-shadow:0 0 0 3px rgba(41,121,255,.15)}',
+      '.rc-tg label{display:flex;align-items:center;gap:5px;color:#8b93a7;font-weight:600}',
+      '.rc-tg label svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}',
+      '#robo-ciclos-card .rc-btn-sm{padding:0 10px;min-height:0;height:28px;font-size:10px;border-radius:9px}',
+      '#robo-ciclos-card .rc-btn-sm svg{width:12px;height:12px}',
       '.rc-tg-st{color:' + C.azul + ';font-size:10px}',
-      '.rc-aviso{font-size:9.5px;color:' + C.fraco + ';line-height:1.45;margin-top:7px}'
+      '.rc-bloco ::-webkit-scrollbar{width:6px;height:6px}',
+      '.rc-bloco ::-webkit-scrollbar-track{background:transparent}',
+      '.rc-bloco ::-webkit-scrollbar-thumb{background:#dfe3ec;border-radius:99px}',
+      '.rc-bloco ::-webkit-scrollbar-thumb:hover{background:#c6ccda}',
+      '.rc-aviso{font-size:9.5px;color:#8b93a7;line-height:1.55;margin-top:10px;padding:9px 11px;border-radius:12px;background:#f8f9fc;border:1px solid #eef0f5}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -2048,33 +2470,47 @@
     card.id = 'robo-ciclos-card'; card.style.display = 'none';
     card.innerHTML = [
       '<div class="rc-topo">',
+      ' <div class="rc-grupo"><b>' + ico('sinal') + 'sinal</b>',
       ' <label class="rc-campo"><span>ativo</span><select class="rc-sel" id="rc-ativo"><option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option><option value="ZECUSDT">ZEC</option></select></label>',
       ' <label class="rc-campo"><span>tempo</span><select class="rc-sel" id="rc-tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option></select></label>',
       ' <label class="rc-campo"><span>lote</span><select class="rc-sel" id="rc-lote"><option value="0.01">0,01</option><option value="0.03">0,03</option><option value="0.06">0,06</option></select></label>',
       ' <label class="rc-campo"><span>sinal</span><select class="rc-sel" id="rc-sinal"><option value="ciclos">Ciclos (EMA 8×16 + RSI)</option><option value="emasmtf">EMAs MTF (pilha 8/16/55/56/89/98/200)</option><option value="supertrend2">SuperTrend ATR ×2</option><option value="supertrend3">SuperTrend ATR ×3</option><option value="imperial">Imperial (ZEMA+KAMA)</option><option value="confluencia">Confluência (9 votos)</option><option value="quantum">Quantum Tri-TF (Stoch-RSI + CVD)</option><option value="cascata">Cascata EMA 8×16 + tempo maior</option></select></label>',
       ' <label class="rc-campo"><span>limiar MTF</span><select class="rc-sel" id="rc-limiar"><option value="0.5">0,5</option><option value="0.6" selected>0,6</option><option value="0.7">0,7</option></select></label>',
-      ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="atr" selected>ATR 2R (relatório)</option><option value="fibo">Fibo (alvo da perna)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
-      ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
-      ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="auto">Stop vira trava</option><option value="nada">Stop normal</option></select></label>',
-      ' <label class="rc-campo"><span>alvo trava</span><select class="rc-sel" id="rc-alvotrava"><option value="0.5">0,5R</option><option value="0.75" selected>0,75R</option><option value="1">1R</option></select></label>',
       ' <label class="rc-campo"><span>ritmo</span><select class="rc-sel" id="rc-ms"><option value="500">lento</option><option value="220" selected>normal</option><option value="80">rápido</option></select></label>',
-      ' <button type="button" class="rc-btn" id="rc-rodar">Rodar</button>',
-      ' <button type="button" class="rc-btn" id="rc-play">▶ testar</button>',
-      ' <button type="button" class="rc-btn" id="rc-prox">+1 vela</button>',
-      ' <button type="button" class="rc-btn" id="rc-ciclo">+1 ciclo</button>',
-      ' <button type="button" class="rc-btn" id="rc-reset">reiniciar</button>',
-      ' <button type="button" class="rc-btn" id="rc-vivo">● ao vivo</button>',
-      ' <button type="button" class="rc-btn" id="rc-abrir-vivo">abrir ao vivo ›</button>',
+      ' </div>',
+      ' <div class="rc-grupo"><b>' + ico('contrato') + 'contrato</b>',
+      ' <label class="rc-campo"><span>alvos</span><select class="rc-sel" id="rc-alvos"><option value="fibo" selected>Fibo automático (perna)</option><option value="atr">ATR 2R (relatório)</option><option value="medias">Base: meia pilha</option><option value="pilha">Base: pilha inteira</option></select></label>',
+      ' <label class="rc-campo"><span>filtro</span><select class="rc-sel" id="rc-filtro"><option value="base">Base a favor</option><option value="livre">Livre</option></select></label>',
+      ' <label class="rc-campo"><span>direção</span><select class="rc-sel" id="rc-direcao"><option value="unidirecional">Unidirecional (EMA 200)</option><option value="livre">Livre (dois lados)</option></select></label>',
+      ' <label class="rc-campo"><span>corte de perda</span><select class="rc-sel" id="rc-corte"><option value="auto" selected>Fibo · 50% até a invalidação</option><option value="0">sem corte</option><option value="0.5">0,5R</option><option value="1">1R</option></select></label>',
+      ' </div>',
+      ' <div class="rc-grupo"><b>' + ico('mesa') + 'mesa</b>',
+      ' <label class="rc-campo"><span>30+ indicadores</span><select class="rc-sel" id="rc-consenso"><option value="maioria" selected>maioria confirma</option><option value="todos">todos confirmam</option><option value="livre">sem a camada</option></select></label>',
+      ' <label class="rc-campo"><span>escada</span><select class="rc-sel" id="rc-escada"><option value="nenhuma" selected>nenhuma (1 contrato)</option><option value="contraria">contrária (5 pernas)</option><option value="parcial">parcial</option></select></label>',
+      ' <label class="rc-campo"><span>proteção</span><select class="rc-sel" id="rc-hedge"><option value="nada" selected>Stop normal</option><option value="auto">Stop vira trava</option></select></label>',
+      ' <label class="rc-campo"><span>alvo trava</span><select class="rc-sel" id="rc-alvotrava"><option value="0.5">0,5R</option><option value="0.75" selected>0,75R</option><option value="1">1R</option></select></label>',
+      ' </div>',
+      ' <div class="rc-grupo"><b>' + ico('execucao') + 'execução</b>',
+      ' <button type="button" class="rc-btn" id="rc-rodar">' + ico('rodar') + '<span class="rc-btn-lb">Rodar</span></button>',
+      ' <button type="button" class="rc-btn" id="rc-play">' + ico('testar') + '<span class="rc-btn-lb">testar</span></button>',
+      ' <button type="button" class="rc-btn" id="rc-prox">' + ico('vela') + '1 vela</button>',
+      ' <button type="button" class="rc-btn" id="rc-ciclo">' + ico('ciclo') + '1 ciclo</button>',
+      ' <button type="button" class="rc-btn" id="rc-reset">' + ico('reiniciar') + 'reiniciar</button>',
+      ' <button type="button" class="rc-btn" id="rc-vivo" aria-pressed="false">' + ico('vivo') + '<span class="rc-btn-lb">ao vivo</span></button>',
+      ' <button type="button" class="rc-btn" id="rc-abrir-vivo">' + ico('abrir') + 'painel</button>',
+      ' </div>',
       '</div>',
       '<div class="rc-vivo-linha" id="rc-vivo-linha">modo ao vivo desligado</div>',
-      '<div class="rc-tg"><label><input type="checkbox" id="rc-tg-on"> alertas Telegram</label><input type="text" id="rc-tg-url" class="rc-tg-url" placeholder="http://127.0.0.1:8799"><button type="button" class="rc-btn rc-btn-sm" id="rc-tg-sync">sync config</button><span id="rc-tg-st" class="rc-tg-st"></span></div>',
+      '<div class="rc-tg"><label>' + ico('telegram') + '<input type="checkbox" id="rc-tg-on"> alertas Telegram</label><input type="text" id="rc-tg-url" class="rc-tg-url" placeholder="http://127.0.0.1:8799"><button type="button" class="rc-btn rc-btn-sm" id="rc-tg-sync">' + ico('sync') + 'sync config</button><span id="rc-tg-st" class="rc-tg-st"></span></div>',
+      '<div class="rc-tg"><label>' + ico('hist') + 'histórico</label><span id="rc-hist-n" class="rc-tg-st">0 salvas</span><button type="button" class="rc-btn rc-btn-sm" id="rc-hist-json">exportar JSON</button><button type="button" class="rc-btn rc-btn-sm" id="rc-hist-csv">exportar CSV</button><button type="button" class="rc-btn rc-btn-sm" id="rc-hist-limpar">limpar</button></div>',
       '<div class="rc-grid">',
-      ' <div class="rc-bloco"><h4>Operação em papel · vela por vela</h4><div class="rc-graf" id="rc-graf"></div></div>',
-      ' <div class="rc-bloco"><h4>Conta do teste</h4><div class="rc-kv" id="rc-estado"></div>',
-      '  <h4 style="margin-top:10px">Próximo disparo</h4><div class="rc-kv" id="rc-disparo"></div></div>',
+      ' <div class="rc-bloco"><h4>' + ico('grafico') + 'Operação em papel · vela por vela</h4><div class="rc-graf" id="rc-graf"></div></div>',
+      ' <div class="rc-bloco"><h4>' + ico('conta') + 'Conta do teste</h4><div class="rc-kv" id="rc-estado"></div>',
+      '  <h4 style="margin-top:12px">' + ico('alvo') + 'Próximo disparo</h4><div class="rc-kv" id="rc-disparo"></div></div>',
       '</div>',
-      '<div class="rc-bloco" style="margin-top:8px"><h4>Livro de ordens</h4><div style="max-height:200px;overflow:auto"><table class="rc-livro" id="rc-livro"></table></div></div>',
-      '<div class="rc-aviso" id="rc-aviso">Toque em Rodar para carregar a série real. Depois ▶ testar: o robô entra no cruzamento com RSI, coloca stop de 1,0 ATR, alvo de 2R e as travas da escada em 1/3, 2/3, 3/3, 4/3 e 5/3 de R, mostrando cada ordem no livro e cada giro no gráfico.</div>'
+      '<div class="rc-bloco" style="margin-top:10px"><h4>' + ico('livro') + 'Contrato aberto</h4><div style="max-height:200px;overflow:auto"><table class="rc-livro" id="rc-livro"></table></div></div>',
+      '<div class="rc-bloco" style="margin-top:10px"><h4>' + ico('aud') + 'Auditoria dos 30+ indicadores · a mesma lista que decide a entrada</h4><div style="max-height:280px;overflow:auto"><table class="rc-aud" id="rc-auditoria"></table></div></div>',
+      '<div class="rc-aviso" id="rc-aviso">Toque em Rodar para carregar a série real. Depois testar: o robô lê os 30+ indicadores (confluência DI/ADX/CVD, FVG, Sniper, 200 Matrix, Quantum) e só abre o lado que o consenso confirmar — a linha "30+ indicadores" mostra os votos. Ficha da ordem: entrada no cruzamento com RSI, stop de 1,0 ATR, corte na metade do caminho até a invalidação da perna do fibo e alvo no nível do fibo à frente. Escada e proteção continuam no motor e nos seletores, mas vêm desligadas no papel: um contrato por vez. No modo unidirecional ele só aceita o lado que a EMA 200 libera em 1m, 5m e no tempo do painel — lado misturado é stand-by.</div>'
     ].join('');
     document.body.appendChild(card);
 
@@ -2101,6 +2537,42 @@
     el.hedge.value = CFG.hedge;
     el.hedge.addEventListener('change', function () {
       CFG.hedge = el.hedge.value;
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
+    el.direcao = card.querySelector('#rc-direcao');
+    el.direcao.value = CFG.direcao;
+    el.direcao.addEventListener('change', function () {
+      CFG.direcao = el.direcao.value;
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
+    el.corte = card.querySelector('#rc-corte');
+    el.corte.value = String(CFG.cortePerda);
+    el.corte.addEventListener('change', function () {
+      CFG.cortePerda = el.corte.value === 'auto' ? 'auto' : (Number(el.corte.value) || 0);
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
+    el.consenso = card.querySelector('#rc-consenso');
+    el.consenso.value = CFG.consenso;
+    el.consenso.addEventListener('change', function () {
+      CFG.consenso = el.consenso.value;
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
+    // escada: 'nenhuma' é o padrão do papel (um contrato). Ligar volta as 5
+    // pernas do relatório de 20/11 e o rearme medido (6), do jeito que o estudo
+    // rodou — sem isso o modo contraria ficaria sem rearme e o número mudaria.
+    el.escada = card.querySelector('#rc-escada');
+    el.escada.value = CFG.travaModo;
+    el.escada.addEventListener('change', function () {
+      CFG.travaModo = el.escada.value;
+      CFG.rearmarTravas = CFG.travaModo === 'nenhuma' ? 0 : 6;
       var velas = S.velas.slice();
       parar();
       if (velas.length > 80) preparar(velas); else preparar();
@@ -2133,11 +2605,49 @@
     el.prox = card.querySelector('#rc-prox'); el.ciclo = card.querySelector('#rc-ciclo');
     el.reset = card.querySelector('#rc-reset');
     el.vivo = card.querySelector('#rc-vivo');
+    el.vivoLb = card.querySelector('#rc-vivo .rc-btn-lb');
+    el.playLb = card.querySelector('#rc-play .rc-btn-lb');
+    el.rodarLb = card.querySelector('#rc-rodar .rc-btn-lb');
     el.vivoLinha = card.querySelector('#rc-vivo-linha');
     el.graf = card.querySelector('#rc-graf'); el.estado = card.querySelector('#rc-estado');
     el.disparo = card.querySelector('#rc-disparo'); el.livro = card.querySelector('#rc-livro');
+    el.auditoria = card.querySelector('#rc-auditoria');
+    // ligar/desligar pela auditoria mexe no MESMO CFG que a entrada usa: o que
+    // se audita na tabela é o que o robô consulta, sem segunda cópia.
+    if (el.auditoria) el.auditoria.addEventListener('change', function (ev) {
+      var alvo = ev.target;
+      var id = alvo && alvo.getAttribute ? alvo.getAttribute('data-camada') : null;
+      if (!id) return;
+      var c = camadasIndicadores().filter(function (x) { return x.id === id; })[0];
+      if (!c) return;
+      CFG[c.chave] = !!alvo.checked;
+      var velas = S.velas.slice();
+      parar();
+      if (velas.length > 80) preparar(velas); else preparar();
+    });
     el.aviso = card.querySelector('#rc-aviso');
     el.tgOn = card.querySelector('#rc-tg-on'); el.tgUrl = card.querySelector('#rc-tg-url'); el.tgSync = card.querySelector('#rc-tg-sync'); el.tgSt = card.querySelector('#rc-tg-st');
+    el.histN = card.querySelector('#rc-hist-n');
+    el.histJson = card.querySelector('#rc-hist-json');
+    el.histCsvBtn = card.querySelector('#rc-hist-csv');
+    el.histLimpar = card.querySelector('#rc-hist-limpar');
+    if (el.histJson) el.histJson.addEventListener('click', function () {
+      var l = histLer();
+      if (!l.length) { el.histN.textContent = 'nada salvo ainda'; return; }
+      baixar(histNome('json'), JSON.stringify({ gerado_em: new Date().toISOString(), total: l.length, fechadas: l }, null, 1), 'application/json');
+    });
+    if (el.histCsvBtn) el.histCsvBtn.addEventListener('click', function () {
+      var l = histLer();
+      if (!l.length) { el.histN.textContent = 'nada salvo ainda'; return; }
+      baixar(histNome('csv'), histCsv(), 'text/csv;charset=utf-8');
+    });
+    if (el.histLimpar) el.histLimpar.addEventListener('click', function () {
+      if (!histLer().length) return;
+      if (!confirm('Apagar o histórico de posições fechadas salvo neste navegador?')) return;
+      histGravar([]);
+    });
+    histPintar();
+    pintarAuditoria(S.ind && S.ind.atr ? S.ind.atr.length - 1 : null, 1);
     if (el.tgOn) { el.tgOn.checked = !!CFG.telegramAlerts; el.tgOn.addEventListener('change', function () { CFG.telegramAlerts = el.tgOn.checked; }); }
     if (el.tgUrl) { el.tgUrl.value = CFG.telegramBridgeUrl || ''; el.tgUrl.addEventListener('change', function () { CFG.telegramBridgeUrl = el.tgUrl.value.trim(); tgSyncConfig(); }); }
     if (el.tgSync) { el.tgSync.addEventListener('click', function () { CFG.telegramBridgeUrl = (el.tgUrl && el.tgUrl.value.trim()) || CFG.telegramBridgeUrl; tgSyncConfig(); if (el.tgSt) el.tgSt.textContent = 'sync...'; setTimeout(function () { if (el.tgSt) el.tgSt.textContent = ''; }, 1500); }); }
@@ -2158,14 +2668,24 @@
     el.lote.addEventListener('change', function () { CFG.lote = Number(el.lote.value); });
   }
 
-  function iniciar() { if (!document.getElementById('robo-ciclos-card')) montar(); try { tgSyncConfig(); } catch (e) {} }
+  function iniciar() {
+    if (!document.getElementById('robo-ciclos-card')) montar();
+    // a lista fx ganha as camadas de auditoria DEPOIS que o robô existe: as
+    // entradas leem o config do motor ao vivo, então precisam dele montado
+    try { if (typeof window.registrarCamadasRobo === 'function') window.registrarCamadasRobo(); } catch (e) {}
+    try { tgSyncConfig(); } catch (e) {}
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else setTimeout(iniciar, 60);
 
   // pintar/desenhar expostos para quem conduz o teste por fora (painel da
   // escada), que avanca as velas em silencio e repinta uma vez no fim
   window.RoboCiclos = { preparar: preparar, passo: passo, estado: S, config: CFG, pintar: pintarTeste, desenhar: desenhar,
+    historico: histLer, exportarCsv: histCsv, apagarHistorico: function () { histGravar([]); },
     direcao: function () { return S.dir; }, definirSinal: function (s) { CFG.sinal = s; }, construirDirecao: construirDirecao,
+    regime: function () { return S.regime; }, regime200: regime200,
+    votos: function (i, lado) { return votosIndicadores(i, lado); },
+    camadas: camadasIndicadores,
     diagnostico: function (janela) { return diagnostico(S.teste, janela); },
     mtf: mtf, contra: contra, carteiras: carteiras, custoCiclo: custoCiclo };
 })();

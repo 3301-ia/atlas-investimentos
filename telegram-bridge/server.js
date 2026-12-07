@@ -28,10 +28,11 @@ const SECRET = process.env.WEBHOOK_SECRET || '';
 
 const DEFAULT_CONFIG = {
   ativo: 'BTCUSDT', tf: '15m', lote: 0.01, limiar: 0.5, sinal: 'emasmtf',
-  alvos: 'atr', filtro: 'base', hedge: 'auto', modo: 'simples',
+  alvos: 'fibo', filtro: 'base', hedge: 'nada', travaModo: 'nenhuma', modo: 'simples',
   climaxFiltro: true, confluenciaFiltro: true, fvgFiltro: true,
   sniperFiltro: true, matrix200Filtro: true, quantumFiltro: true,
-  gannFiltro: false, btcdFiltro: false, telegramAlerts: true
+  gannFiltro: false, btcdFiltro: false, telegramAlerts: true,
+  direcao: 'unidirecional', cortePerda: 'auto', consenso: 'maioria'
 };
 
 function lerConfig() {

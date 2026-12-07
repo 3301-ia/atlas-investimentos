@@ -1,0 +1,93 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4255 >>
+stream
+BT /F2 16 Tf 0.78 0.63 0 rg 36.00 800.00 Td (VECTRA · LIVRO DO ROBÔ EM PAPEL) Tj ET
+BT /F1 8.5 Tf 0.35 0.37 0.4 rg 36.00 780.00 Td (BTC/USDT · 15m · alvo ATR · trava alvo 0,8R · trava sem stop · filtro base a favor · proteção stop vira trava · sinal emasmtf \(limiar 0,6\)) Tj ET
+BT /F1 8.5 Tf 0.35 0.37 0.4 rg 36.00 766.00 Td (período 24/11 19:30 a 01/12 19:15 · 672 velas · 7,0 dias · fechamento 60.208,80) Tj ET
+0.8 0.8 0.8 RG 0.8 w 36 756.00 m 559 756.00 l S
+0.965 0.968 0.973 rg 36 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 44.00 720.00 Td (CICLOS) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 44.00 705.00 Td (0) Tj ET
+0.965 0.968 0.973 rg 123.16666666666667 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 131.17 720.00 Td (ACERTO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 131.17 705.00 Td (0,0%) Tj ET
+0.965 0.968 0.973 rg 210.33333333333334 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 218.33 720.00 Td (ACUMULADO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 218.33 705.00 Td (+0,00) Tj ET
+0.965 0.968 0.973 rg 297.5 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 305.50 720.00 Td (CUSTOS) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 305.50 705.00 Td (-0,00) Tj ET
+0.965 0.968 0.973 rg 384.6666666666667 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 392.67 720.00 Td (LÍQUIDO) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 392.67 705.00 Td (+0,00) Tj ET
+0.965 0.968 0.973 rg 471.83333333333337 698.00 81.16666666666667 34 re f
+BT /F1 6.5 Tf 0.45 0.47 0.5 rg 479.83 720.00 Td (QUEDA MÁX.) Tj ET
+BT /F2 12 Tf 0.12 0.13 0.15 rg 479.83 705.00 Td (-0,00) Tj ET
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 680.00 Td (DISTRIBUIÇÃO) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 668.00 Td (ganhos / perdas) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 264.70 668.00 Td (0 / 0) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 668.00 Td (soma dos ganhos) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 526.20 668.00 Td (+0,00) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 656.00 Td (soma das perdas) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 264.70 656.00 Td (+0,00) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 656.00 Td (travas abertas na escada) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 542.84 656.00 Td (0) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 36.00 644.00 Td (rearmes \(até 4 por ciclo\)) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 281.34 644.00 Td (0) Tj ET
+BT /F1 8 Tf 0.35 0.37 0.4 rg 297.50 644.00 Td (maior ganho / maior perda) Tj ET
+BT /F2 8 Tf 0.12 0.13 0.15 rg 517.88 644.00 Td (-? / +?) Tj ET
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 806.00 Td (TODAS AS OPERAÇÕES) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 36.00 792.00 Td (#) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 56.00 792.00 Td (ENTRADA) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 130.00 792.00 Td (LADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 178.82 792.00 Td (ENTRADA US$) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 241.58 792.00 Td (SAÍDA US$) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 272.00 792.00 Td (MOTIVO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 368.62 792.00 Td (R) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 387.58 792.00 Td (RESULTADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 451.10 792.00 Td (ACUM.) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 479.86 792.00 Td (TRV) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 503.10 792.00 Td (REARM) Tj ET
+0.7 0.7 0.7 RG 0.6 w 36 788.00 m 559 788.00 l S
+0.7 0.7 0.7 RG 0.6 w 36 780.00 m 559 780.00 l S
+BT /F2 7.5 Tf 0.45 0.47 0.5 rg 36.00 760.00 Td (POR QUE CADA OPERAÇÃO FECHOU) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 36.00 746.00 Td (MOTIVO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 348.58 746.00 Td (OPERAÇÕES) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 438.58 746.00 Td (RESULTADO) Tj ET
+BT /F2 6.5 Tf 0.45 0.47 0.5 rg 525.20 746.00 Td (% DO TOTAL) Tj ET
+BT /F1 7 Tf 0.45 0.47 0.5 rg 36.00 728.00 Td (Custo aplicado: 0,04% do nocional + 1 tick por fill \(0,00 no período\). Resultado do ciclo inclui principal, escada de travas e a contra-ordem de proteção.) Tj ET
+BT /F1 7 Tf 0.45 0.47 0.5 rg 36.00 718.00 Td (Execução em papel: entrada no fechamento da vela, stop/alvo no preço da ordem, sem gap nem slippage além de 1 tick.) Tj ET
+BT /F1 7.5 Tf 0.55 0.57 0.6 rg 36.00 22.00 Td (VECTRA · livro do robô em papel · página 1 de 1) Tj ET
+BT /F1 7.5 Tf 0.55 0.57 0.6 rg 481.00 22.00 Td (02/12/2026, 18:57:22) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+4757
+%%EOF

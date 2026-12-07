@@ -593,3 +593,158 @@ body.vx .side-nav .nav-item .nav-lbl, .side-nav .nav-item .nav-lbl{
   white-space: nowrap !important; max-width: 52px !important;
   overflow: hidden !important; text-overflow: clip !important; display: block !important;
 }
+
+/* =====================================================================
+   12 · ÍCONES DE TRAÇO · LATERAL E CAIXA DE FERRAMENTAS
+   A lateral usava emoji (🏠 📊 🔔) e a caixa de ferramentas usava glifos de
+   texto (↖ ━ ▭ ☰). Emoji muda de forma em cada sistema e não aceita cor nem
+   traço; glifo de texto fica com peso diferente do resto do painel. Aqui os
+   dois passam a usar o mesmo SVG de traço das abas, e os botões deixam de ser
+   quadradinhos de 3 px de raio: 30 px com raio 9, estado ativo de verdade
+   (o antigo fundo dourado era zerado por `background: transparent` do padrão).
+   ===================================================================== */
+body.vx .side-nav .nav-item .nav-icon, .side-nav .nav-item .nav-icon{
+  height: 17px !important; line-height: 0 !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+}
+body.vx .side-nav .nav-item .nav-icon svg, .side-nav .nav-item .nav-icon svg{
+  width: 18px !important; height: 18px !important;
+  display: block !important; stroke-width: 1.5 !important;
+}
+body.vx .side-nav .nav-item, .side-nav .nav-item{ border-radius: 10px !important; }
+body.vx .side-nav .nav-item:hover, .side-nav .nav-item:hover{ border-radius: 10px !important; }
+body.vx .side-nav .nav-item.active, .side-nav .nav-item.active{
+  background: rgba(255,255,255,.075) !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.05) !important;
+}
+body.vx .side-nav .nav-item.active::before, .side-nav .nav-item.active::before{
+  top: 11px !important; bottom: 11px !important; border-radius: 3px !important;
+}
+body.vx .side-nav > button, .side-nav > button{ border-radius: 10px !important; }
+
+body.vx #drawing-toolbar, #drawing-toolbar{
+  width: 40px !important; min-width: 40px !important;
+  padding: 5px !important;
+  border-radius: 12px !important;
+  /* gap 0: com botão de 30 px o trilho passava da altura do gráfico em 900 px
+     e os últimos comandos (limpar, esconder camadas) ficavam fora da vista */
+  gap: 0 !important;
+  box-shadow: 0 12px 30px -16px rgba(0,0,0,.9) !important;
+}
+body.vx #drawing-toolbar .tool-btn, #drawing-toolbar .tool-btn{
+  width: 30px !important; min-width: 30px !important; max-width: 30px !important;
+  height: 30px !important; min-height: 30px !important; max-height: 30px !important;
+  flex: 0 0 30px !important;
+  border-radius: 9px !important;
+  color: #aeb6c2 !important;
+  transition: background .14s, color .14s, transform .14s !important;
+}
+body.vx #drawing-toolbar .tool-btn:hover, #drawing-toolbar .tool-btn:hover{
+  background: rgba(255,255,255,.08) !important; color: #eef1f5 !important;
+}
+body.vx #drawing-toolbar .tool-btn:active, #drawing-toolbar .tool-btn:active{ transform: scale(.94) !important; }
+body.vx #drawing-toolbar .tool-btn.active, #drawing-toolbar .tool-btn.active{
+  background: rgba(245,166,35,.16) !important;
+  color: #ffc247 !important;
+  box-shadow: inset 0 0 0 1px rgba(245,166,35,.35) !important;
+}
+body.vx #drawing-toolbar .tool-btn.on, #drawing-toolbar .tool-btn.on{
+  background: rgba(38,208,160,.14) !important;
+  color: #35d6a5 !important;
+  box-shadow: inset 0 0 0 1px rgba(38,208,160,.3) !important;
+}
+body.vx #drawing-toolbar .tool-btn.danger:hover, #drawing-toolbar .tool-btn.danger:hover{
+  background: rgba(236,63,63,.16) !important; color: #ff6b6b !important;
+}
+body.vx #drawing-toolbar .tool-btn.olho-off, #drawing-toolbar .tool-btn.olho-off{
+  background: rgba(236,63,63,.14) !important; color: #ff6b6b !important;
+  box-shadow: inset 0 0 0 1px rgba(236,63,63,.3) !important;
+}
+body.vx #drawing-toolbar .tool-btn svg, #drawing-toolbar .tool-btn svg{
+  width: 16px !important; height: 16px !important;
+  display: block !important;
+  stroke-width: 1.7 !important;
+  pointer-events: none !important;
+}
+body.vx #drawing-toolbar .tool-btn .eye-slash, #drawing-toolbar .tool-btn .eye-slash{
+  opacity: 0 !important; transition: opacity .12s !important;
+}
+body.vx #drawing-toolbar .tool-btn.olho-off .eye-slash, #drawing-toolbar .tool-btn.olho-off .eye-slash{
+  opacity: 1 !important;
+}
+/* separador e amostra de cor também eram esticados para 26x26 pelo
+   "#drawing-toolbar > *", então cada fio virava um buraco de 26 px. */
+body.vx #drawing-toolbar .tool-sep, #drawing-toolbar .tool-sep{
+  height: 1px !important; min-height: 1px !important; max-height: 1px !important;
+  flex: 0 0 1px !important;
+  margin: 3px 2px !important;
+  background: rgba(255,255,255,.08) !important;
+  border-radius: 1px !important;
+}
+body.vx #drawing-toolbar .tool-color, #drawing-toolbar .tool-color{
+  height: 7px !important; min-height: 7px !important; max-height: 7px !important;
+  margin: 2px auto 4px !important;
+  border-radius: 4px !important;
+  border-color: rgba(255,255,255,.14) !important;
+}
+#drawing-toolbar #tool-collapse svg{ transition: transform .18s !important; }
+#drawing-toolbar.recolhida #tool-collapse svg{ transform: rotate(180deg) !important; }
+body.vx #drawing-toolbar .tool-tip, #drawing-toolbar .tool-tip{ left: 40px !important; }
+
+/* =====================================================================
+   13 · AS DUAS BARRAS DA BORDA
+   Recolhida, a caixa de ferramentas continuava com a altura inteira do
+   gráfico (552 px no painel do ar) e os botões seguiam aparecendo: o
+   `display:flex !important` do padrão vencia o `display:none` do estado
+   recolhido. Agora recolher é um botãozinho flutuante, não uma faixa vazia.
+   Do outro lado, a aba que recolhe o painel direito era um triângulo de
+   texto dentro de um retângulo vermelho de cantos retos, colado na quina.
+   ===================================================================== */
+body.vx #drawing-toolbar.recolhida, #drawing-toolbar.recolhida{
+  width: auto !important; min-width: 0 !important;
+  height: auto !important; max-height: none !important;
+  padding: 4px !important;
+  border-radius: 11px !important;
+  opacity: .92 !important;
+}
+body.vx #drawing-toolbar.recolhida:hover, #drawing-toolbar.recolhida:hover{ opacity: 1 !important }
+body.vx #drawing-toolbar.recolhida .tool-btn:not(#tool-collapse),
+#drawing-toolbar.recolhida .tool-btn:not(#tool-collapse),
+body.vx #drawing-toolbar.recolhida .tool-sep,
+#drawing-toolbar.recolhida .tool-sep,
+body.vx #drawing-toolbar.recolhida > div,
+#drawing-toolbar.recolhida > div{ display: none !important }
+body.vx #drawing-toolbar.recolhida #tool-collapse, #drawing-toolbar.recolhida #tool-collapse{
+  background: rgba(255,255,255,.06) !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08) !important;
+}
+
+/* a aba vermelha do painel direito: pílula com chevron, não triângulo */
+.rpanel .rtab.toggle-col, body.vx .rpanel .rtab.toggle-col{
+  flex: 0 0 auto !important;
+  width: 30px !important; min-width: 30px !important; max-width: 30px !important;
+  height: 30px !important; min-height: 30px !important; max-height: 30px !important;
+  margin: 3px !important;
+  border-radius: 9px !important;
+  background: var(--brand) !important;
+  color: #fff !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  cursor: pointer !important;
+  box-shadow: 0 8px 18px -12px rgba(255,68,79,.95) !important;
+  transition: transform .14s, filter .14s !important;
+}
+.rpanel .rtab.toggle-col:hover{ filter: brightness(1.1) !important }
+.rpanel .rtab.toggle-col:active{ transform: scale(.94) !important }
+.rpanel .rtab.toggle-col .rtab-chev{
+  width: 15px !important; height: 15px !important; display: block !important;
+  transition: transform .2s !important;
+}
+/* O sentido do chevron sai por troca de path, não por transform: a aba é
+   um <div> e o recolhido antigo girava a aba inteira (a pílula vermelha
+   saía torta). Aberto aponta para fora, recolhido para dentro. */
+.rpanel .rtab.toggle-col, body.vx .rpanel .rtab.toggle-col{ transform: none !important }
+.rpanel .rtab.toggle-col .chev-dir{ display: none !important }
+.rpanel:not(.collapsed) .rtab.toggle-col .chev-esq{ display: none !important }
+.rpanel:not(.collapsed) .rtab.toggle-col .chev-dir{ display: block !important }
+
+
